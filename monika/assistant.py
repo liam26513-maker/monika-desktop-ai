@@ -133,7 +133,7 @@ class Assistant:
         from .sysinfo import is_admin
         return build_system_prompt(engine, self.memory.relevant_facts(query), str(self.root), total=total,
                                    archive=str(vault) if vault else None, wardrobe=self.wardrobe(), elevated=is_admin(),
-                                   accessories=self.accessories(),
+                                   accessories=self.accessories(), name=getattr(self.memory, "player_name", lambda: None)(),
                                    events=[e[1] for e in getattr(self, "events", []) if time.time() - e[0] < 600])
 
     def _sticky(self, window_s: int = 300) -> str | None:

@@ -393,7 +393,7 @@ class MonikaWindow(QWidget):
         self._set_sprite()
         self._place(ui.get("position"))
         self.speaker.preload(on_done=lambda s: None)
-        self.say(GREETING_OK if has_keys else GREETING_NOKEY, speak=has_keys)
+        self.say((GREETING_OK.replace("Giocatore", self._player_name()) if has_keys else GREETING_NOKEY), speak=has_keys)
 
     # ---- helpers ---------------------------------------------------------------------------------
     @staticmethod
@@ -603,6 +603,9 @@ class MonikaWindow(QWidget):
             self._hit, self._hit_key = pm.toImage(), pm.cacheKey()
         return (x, y, r.width(), r.height()) if self._hit.pixelColor(x, y).alpha() > 40 else None
 
+    def _player_name(self) -> str:
+        return (getattr(self.assistant.memory, "player_name", lambda: None)() or "Giocatore")
+
     def _touchable(self) -> bool:
         talking = self.player.playbackState() == QMediaPlayer.PlayingState or (self.type_timer.isActive() and not self._typing_reaction)
         return self.touch.enabled and self.isVisible() and not self.busy and not talking
@@ -630,7 +633,7 @@ class MonikaWindow(QWidget):
         if r.line and self._touchable():
             self._token += 1
             self._typing_reaction = True
-            self._start_typing(self._token, r.line)
+            self._start_typing(self._token, r.line.replace("Giocatore", self._player_name()))
         self.react_timer.start()
 
     def _react_tick(self) -> None:

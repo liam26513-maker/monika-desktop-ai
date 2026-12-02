@@ -11,6 +11,8 @@ from pathlib import Path
 
 _TAG = re.compile(r"^\[[A-Z]+\]\s*")
 _WORD = re.compile(r"[a-zàèéìòù0-9]{3,}")
+# "Il Giocatore si chiama Manlio", "Si chiama Manlio", "Mi chiamo Manlio", "Il suo nome è Manlio" (not "il gatto si chiama Briciola")
+_NAME = re.compile(r"^(?i:(?:il giocatore|l'utente|il proprietario)?\s*(?:si chiama|mi chiamo|è chiamato|il suo nome è|nome:))\s*([A-ZÀ-Ý][\w'’-]*)")
 
 
 def _stems(text: str) -> set[str]:
@@ -118,6 +120,13 @@ class Memory:
         with self._lock:
             self._sync_vault()
             return [f["text"] for f in self.facts]
+
+    def player_name(self) -> str | None:
+        """The player's first name if a fact states it (so she says 'Manlio', not 'Giocatore')."""
+        for f in self.fact_texts():
+            if m := _NAME.match(f.strip()):
+                return m.group(1)
+        return None
 
     def relevant_facts(self, query: str, k: int = 40, recent: int = 15) -> list[str]:
         """The facts worth putting in the prompt: the most relevant to `query` plus the latest ones (never thousands)."""

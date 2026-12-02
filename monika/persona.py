@@ -50,10 +50,14 @@ se la chiamata non è riuscita.
 def build_system_prompt(engine: str, facts: list[str], root: str = "", now: datetime | None = None,
                         total: int | None = None, archive: str | None = None,
                         wardrobe: tuple[str, list[str]] | None = None, elevated: bool = False,
-                        accessories: tuple[list[str], list[str]] | None = None, events: list[str] | None = None) -> str:
+                        accessories: tuple[list[str], list[str]] | None = None, events: list[str] | None = None,
+                        name: str | None = None) -> str:
     now = now or datetime.now()
     parts = [BASE_PROMPT, GEMINI_ADDENDUM if engine == "gemini" else CLAUDE_ADDENDUM.format(root=root or "il progetto")]
     parts.append(f"\nCONTESTO: oggi è {now:%A %d %B %Y}, sono le {now:%H:%M}.")
+    if name:
+        parts.append(f"IL SUO NOME: il Giocatore si chiama {name}. Rivolgiti a lui chiamandolo {name}, non \"Giocatore\" (che resta solo un "
+                     "vezzo da Club di Letteratura, da usare di rado e per scherzo).")
     if facts:
         parts.append("COSA RICORDI DEL GIOCATORE (memoria condivisa):\n" + "\n".join(f"- {f}" for f in facts))
         if total and total > len(facts):

@@ -72,3 +72,19 @@ def test_vault_is_seeded_from_existing_memory_json(tmp_path):
     Memory(tmp_path / "m.json").add_fact("vecchio fatto")
     m = Memory(tmp_path / "m.json", vault=tmp_path / "vault")
     assert "- vecchio fatto" in (tmp_path / "vault" / "Fatti.md").read_text(encoding="utf-8") and m.fact_texts() == ["vecchio fatto"]
+
+
+def test_player_name_is_read_from_facts_but_not_from_other_names(tmp_path):
+    m = Memory(tmp_path / "m.json")
+    assert m.player_name() is None
+    m.add_fact("Il gatto del Giocatore si chiama Briciola")
+    assert m.player_name() is None
+    m.add_fact("Il Giocatore si chiama Manlio")
+    assert m.player_name() == "Manlio"
+    m2 = Memory(tmp_path / "m2.json"); m2.add_fact("Mi chiamo Ada"); assert m2.player_name() == "Ada"
+
+
+def test_prompt_tells_her_to_use_the_name():
+    from monika.persona import build_system_prompt
+    assert "si chiama Manlio. Rivolgiti a lui chiamandolo Manlio" in build_system_prompt("gemini", [], name="Manlio")
+    assert "IL SUO NOME" not in build_system_prompt("gemini", [])
