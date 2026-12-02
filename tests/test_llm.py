@@ -235,3 +235,18 @@ def test_claude_cli_glance_saves_the_image_for_read(tmp_path):
     cli = ClaudeCodeClient("claude", tmp_path, runner=lambda s, p: (seen.append(p), "[SMILE] ok")[1])
     cli.chat("sys", [], "guarda", images=[b"\xff\xd8jpeg"])
     assert (tmp_path / "shot_glance0.jpg").read_bytes() == b"\xff\xd8jpeg" and "shot_glance0.jpg" in seen[0]
+
+
+def test_claude_cli_fails_fast_when_offline(tmp_path, monkeypatch):
+    import socket
+    import time
+    from monika.llm import ClaudeCodeClient
+    def no_net(*a, **k):
+        raise OSError("unreachable")
+    monkeypatch.setattr(socket, "create_connection", no_net)
+    for k in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(k, raising=False)
+    t = time.time()
+    with pytest.raises(RuntimeError, match="connessione"):
+        ClaudeCodeClient("claude-che-non-esiste", tmp_path)._run("s", "p")        # never even tries to start the CLI
+    assert time.time() - t < 2

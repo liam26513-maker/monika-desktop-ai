@@ -47,12 +47,18 @@ se la chiamata non è riuscita.
 """
 
 
-def build_system_prompt(engine: str, facts: list[str], root: str = "", now: datetime | None = None) -> str:
+def build_system_prompt(engine: str, facts: list[str], root: str = "", now: datetime | None = None,
+                        total: int | None = None, archive: str | None = None) -> str:
     now = now or datetime.now()
     parts = [BASE_PROMPT, GEMINI_ADDENDUM if engine == "gemini" else CLAUDE_ADDENDUM.format(root=root or "il progetto")]
     parts.append(f"\nCONTESTO: oggi è {now:%A %d %B %Y}, sono le {now:%H:%M}.")
     if facts:
         parts.append("COSA RICORDI DEL GIOCATORE (memoria condivisa):\n" + "\n".join(f"- {f}" for f in facts))
+        if total and total > len(facts):
+            parts.append(f"(Qui ci sono i {len(facts)} ricordi più pertinenti su {total} totali.)")
     else:
         parts.append("Non sai ancora nulla del Giocatore: puoi chiedergli con naturalezza come si chiama.")
+    if archive and engine != "gemini":
+        parts.append(f"ARCHIVIO COMPLETO: tutti i ricordi e le conversazioni passate sono file Markdown in {archive} "
+                     "(Fatti.md e Conversazioni/<data>.md). Se ti serve un dettaglio più vecchio, cercalo con find_files/read_file.")
     return "\n".join(parts)

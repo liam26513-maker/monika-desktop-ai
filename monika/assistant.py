@@ -65,7 +65,7 @@ class Assistant:
         if last is not None and ImageStat.Stat(ImageChops.difference(thumb, last)).mean[0] < self.cfg.get("watch", {}).get("min_change", 6):
             return None
         route = self.router._available("gemini" if mode in ("calm", "auto") else "claude", "sguardo")
-        system = build_system_prompt(route.engine, self.memory.fact_texts(), str(self.root)) + GLANCE_ADDENDUM
+        system = self._system(route.engine, "") + GLANCE_ADDENDUM
         client = self.router.gemini if route.engine == "gemini" else self.router.claude
         raw = client.chat(system, self.memory.history(), GLANCE_PROMPT, toolbox=None, images=[jpeg])
         if "SILENT" in raw.upper()[:30]:
@@ -78,13 +78,19 @@ class Assistant:
         self.memory.add_message("assistant", f"[{reply.tag}] {reply.raw}"[:4000], route.engine)
         return reply
 
+    def _system(self, engine: str, query: str) -> str:
+        total = len(self.memory.fact_texts())
+        vault = self.memory.vault
+        return build_system_prompt(engine, self.memory.relevant_facts(query), str(self.root), total=total,
+                                   archive=str(vault) if vault else None)
+
     def _sticky(self, window_s: int = 300) -> str | None:
         """Engine of the last answer if it is fresh enough to be 'the conversation in progress'."""
         last = next((m for m in reversed(self.memory.messages) if m["role"] == "assistant"), None)
         return last["engine"] if last and last.get("engine") and time.time() - last["ts"] < window_s else None
 
     def _call(self, engine: str, text: str, status) -> str:
-        system = build_system_prompt(engine, self.memory.fact_texts(), str(self.root))
+        system = self._system(engine, text)
         history = self.memory.history()
         client = self.router.gemini if engine == "gemini" else self.router.claude
         return client.chat(system, history, text, toolbox=self.toolbox, status=status)
@@ -103,6 +109,7 @@ def build_assistant(cfg: dict, confirm=None, root: Path = ROOT) -> Assistant:
     else:
         claude = None
     m = cfg["memory"]
-    memory = Memory(resolve(m["path"], root), m["history_turns"], m["max_facts"])
+    memory = Memory(resolve(m["path"], root), m["history_turns"], m.get("max_facts", 0),
+                    vault=resolve(m["vault"], root) if m.get("vault") else None)
     toolbox = ToolBox(root, confirm, cfg["tools"]["confirm_dangerous"])
     return Assistant(cfg, memory, Router(gemini, claude), toolbox, root)

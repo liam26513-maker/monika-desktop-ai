@@ -156,10 +156,26 @@ class ClaudeCodeClient:
         self._TOOL_RE = re.compile(r"```monika-tool\s*(\{.*?\})\s*```", re.S)
         self.workdir.mkdir(parents=True, exist_ok=True)
 
+    @staticmethod
+    def _online(host: str = "api.anthropic.com") -> bool:
+        """Quick reachability check, so a dead network fails in seconds instead of after the CLI's long retries.
+        shortcut: skipped when a proxy is configured (a direct connection may be blocked on purpose)."""
+        import os
+        import socket
+        if any(os.environ.get(k) for k in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy")):
+            return True
+        try:
+            socket.create_connection((host, 443), timeout=4).close()
+            return True
+        except OSError:
+            return False
+
     def _run(self, system: str, prompt: str) -> str:
         import os
         import subprocess
         import sys
+        if not self._online():
+            raise RuntimeError("Claude non è raggiungibile: sembra che manchi la connessione a internet.")
         argv = [self.exe, "-p", "--restricted", "--strict-mcp-config", "--tools", "Read", "--allowedTools", "Read",
                 "--no-session-persistence", "--output-format", "json", "--system-prompt", system]
         if self.model:

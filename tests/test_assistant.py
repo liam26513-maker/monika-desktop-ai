@@ -127,3 +127,20 @@ def test_glance_silent_reply_is_not_shown_or_remembered(tmp_path):
     a, mem = make(tmp_path, Eyes("gemini", "[SILENT]"), None)
     a.toolbox = Screen("white")
     assert a.glance("auto") is None and mem.messages == []
+
+
+def test_prompt_gets_only_relevant_facts_and_claude_knows_the_archive(tmp_path):
+    from monika.memory import Memory
+    mem = Memory(tmp_path / "m.json", vault=tmp_path / "vault")
+    for i in range(120):
+        mem.add_fact(f"ricordo banale {i}")
+    mem.add_fact("Il gatto si chiama Briciola")
+    for i in range(30):
+        mem.add_fact(f"ricordo recente {i}")
+    g, c = Eng("gemini"), Eng("claude")
+    a = Assistant({}, mem, Router(g, c), None, tmp_path)
+    a.respond("come sta il gatto?", "calm")
+    a.respond("come sta il gatto?", "smart")
+    gs, cs = g.calls[0][0], c.calls[0][0]
+    assert "Briciola" in gs and "ricordo banale 3" not in gs and "pertinenti su 151" in gs
+    assert "ARCHIVIO COMPLETO" in cs and "ARCHIVIO COMPLETO" not in gs     # only Claude has file tools

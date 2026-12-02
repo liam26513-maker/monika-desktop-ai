@@ -52,6 +52,12 @@ con la sola lettura di file per vedere gli screenshot.
 - 🔊/🔇 silenzia o riattiva la voce.
 - **Memoria condivisa**: nome, preferenze e storico stanno in `data/memory.json` e finiscono nel prompt di *entrambi* i motori,
   quindi il filo del discorso non si spezza quando lei cambia motore. Se un motore è giù o senza quota passa all'altro da sola.
+- **Memoria senza limiti, in Markdown (Obsidian)**: i ricordi non hanno più un tetto. Vivono in una cartella di file Markdown,
+  `data/vault/` (cambia con `memory.vault`): `Fatti.md` (un ricordo per riga) e `Conversazioni/<data>.md` (tutto ciò che vi
+  siete detti, un file al giorno). Aprila con [Obsidian](https://obsidian.md) (gratis): *Apri cartella come vault*. Se modifichi o
+  cancelli righe di `Fatti.md`, Monika se ne accorge. Nel prompt entrano solo i ricordi più pertinenti alla domanda più gli ultimi,
+  per non gonfiarlo; Claude, che ha gli strumenti sui file, può cercare nell'archivio completo. NotebookLM non ha un'API
+  utilizzabile da un programma, quindi non si può collegare; la cartella si può comunque caricare a mano come fonte.
 - **Follow-up**: se Claude ha appena risposto (ultimi 5 minuti), un "sì, fallo" / "ok" / "grazie" resta con Claude, che ha il contesto e gli strumenti.
 - **Quota Gemini**: il free tier è piccolo e cambia spesso (controlla i limiti attuali in AI Studio). Se la quota finisce, Monika
   mette Gemini in pausa per 2 minuti (niente chiamate sprecate) e risponde con Claude; i modelli inesistenti vengono scartati da soli.
@@ -123,7 +129,7 @@ Per un Claude più potente/economico cambia `claude.model`. Mode, muto e posizio
 
 ```bash
 pip install -r requirements.txt pytest
-python -m pytest            # 119 test (2 solo su desktop vero): parser, router, memoria, strumenti, backend LLM (SDK simulati), TTS, voce, sprite, UI offscreen
+python -m pytest            # 124 test (2 solo su desktop vero): parser, router, memoria, strumenti, backend LLM (SDK simulati), TTS, voce, sprite, UI offscreen
 set MONIKA_GUI_TESTS=1 & python -m pytest tests/test_tools.py   # + prova dal vivo di type_text (apre una finestrella di prova su Windows)
 python -m monika --check    # rapporto hardware + motore vocale consigliato
 ```
