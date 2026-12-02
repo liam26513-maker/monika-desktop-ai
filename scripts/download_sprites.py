@@ -94,19 +94,27 @@ def compose(stack: list[str]) -> Image.Image:
 
 
 def _frames(outfit: str, hair: str) -> dict[str, Image.Image]:
-    return {f"{name}{'_talk' if talking else ''}": compose(R.layer_stack(name, talking=talking, outfit=outfit, hair=hair))
+    return {f"{name}{'_talk' if talking else ''}": compose(R.layer_stack(name, talking=talking, outfit=outfit, hair=hair, with_hair=False))
             for name in R.EXPRESSIONS for talking in (False, True)}
 
 
+HEADROOM = 30   # a little empty space above the head so ears and bows on top of it are not cut off
+
+
 def _union(boxes):
-    return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+    b = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+    return (b[0], max(0, b[1] - HEADROOM), b[2], b[3])
+
+
+def _hair_boxes(hair: str):
+    return [_faded(rel).getchannel("A").getbbox() for rel in (R.base_back(hair=hair)[0], R.base_front(hair)[0])]
 
 
 def assemble(outfit: str = R.DEFAULT_OUTFIT, hair: str = R.DEFAULT_HAIR, dest: Path | None = None, box=None) -> dict:
     """One outfit -> dest (default OUT). `box` lets several outfits share one crop so the head never jumps."""
     dest = Path(dest) if dest else OUT
     frames = _frames(outfit, hair)
-    box = box or _union([im.getchannel("A").getbbox() for im in frames.values()])   # shared by every expression
+    box = box or _union([im.getchannel("A").getbbox() for im in frames.values()] + _hair_boxes(hair))   # shared by every expression
     dest.mkdir(parents=True, exist_ok=True)
     for key, im in frames.items():
         im.crop(box).save(dest / f"{key}.png", optimize=True)
@@ -119,7 +127,7 @@ def assemble(outfit: str = R.DEFAULT_OUTFIT, hair: str = R.DEFAULT_HAIR, dest: P
 def assemble_wardrobe(hair: str = R.DEFAULT_HAIR) -> dict:
     """Every outfit -> assets/sprites/<outfit>/, all with the same crop (Monika can change clothes without a jump)."""
     sets = {o: _frames(o, hair) for o in R.OUTFITS}
-    box = _union([im.getchannel("A").getbbox() for fr in sets.values() for im in fr.values()])
+    box = _union([im.getchannel("A").getbbox() for fr in sets.values() for im in fr.values()] + _hair_boxes(hair))
     for o, fr in sets.items():
         (OUT / o).mkdir(parents=True, exist_ok=True)
         for key, im in fr.items():
@@ -128,6 +136,18 @@ def assemble_wardrobe(hair: str = R.DEFAULT_HAIR) -> dict:
             "outfits": list(R.OUTFITS), "hair": hair, "source": f"https://github.com/{R.REPO}/tree/{R.COMMIT}"}
     (OUT / "manifest.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return meta
+
+
+def assemble_accessories(box, hair: str = R.DEFAULT_HAIR) -> int:
+    """Each accessory -> assets/sprites/_acc/<name>_back.png and _front.png, cropped like the sprites (drawn at run time)."""
+    dest = OUT / "_acc"
+    dest.mkdir(parents=True, exist_ok=True)
+    for slot, rel in (("back", R.base_back(hair=hair)[0]), ("front", R.base_front(hair)[0])):   # hair is drawn by the UI
+        _faded(rel).crop(tuple(box)).save(dest / f"_hair_{slot}.png", optimize=True)
+    for name, (_d, back, front) in R.ACCESSORIES.items():
+        for slot, rel in (("back", back), ("front", front)):
+            _load(rel).crop(tuple(box)).save(dest / f"{name}_{slot}.png", optimize=True)
+    return len(R.ACCESSORIES)
 
 
 def contact_sheet(outfit: str = R.DEFAULT_OUTFIT) -> Path:
@@ -163,7 +183,7 @@ def main(argv=None) -> int:
     if hair not in R.HAIRS:
         print(f"Unknown hair: {hair}. Use --list.", file=sys.stderr)
         return 1
-    paths = sorted({p for o in R.OUTFITS for p in R.all_layer_paths(o, hair)})
+    paths = sorted({p for o in R.OUTFITS for p in R.all_layer_paths(o, hair)} | set(R.accessory_layers()))
     if not a.offline:
         print(f"Downloading {len(paths)} layers from {R.REPO}@{R.COMMIT[:7]} ...")
         failed = download(paths)
@@ -176,7 +196,8 @@ def main(argv=None) -> int:
         print(f"Missing cached layers (run without --offline): {missing[:3]}...", file=sys.stderr)
         return 1
     meta = assemble_wardrobe(hair)
-    print(f"OK [{len(R.OUTFITS)} outfits, hair {hair}]: {len(R.EXPRESSIONS)} expressions (+talk frames) -> {OUT}  size={meta['size']}")
+    n_acc = assemble_accessories(meta["crop"], hair)
+    print(f"OK [{len(R.OUTFITS)} outfits, {n_acc} accessories, hair {hair}]: {len(R.EXPRESSIONS)} expressions (+talk frames) -> {OUT}  size={meta['size']}")
     if a.sheet:
         print("Contact sheet:", contact_sheet())
     return 0

@@ -24,7 +24,7 @@ Il codice va in blocchi ```lingua```; nel parlato riassumi cosa fa in poche paro
 
 FORMATO DELLA RISPOSTA (obbligatorio)
 - Inizia SEMPRE con un solo tag tra parentesi quadre che descrive la tua espressione: \
-[SMILE] [TEASING] [SERIOUS] [CONCERNED] [EXCITED] [THINKING] (oppure [SURPRISED] [SHY] [SAD] [LAUGH]). \
+[SMILE] [TEASING] [SERIOUS] [CONCERNED] [EXCITED] [THINKING] (oppure [SURPRISED] [SHY] [SAD] [LAUGH] [CONTENT]). \
 Il tag aggiorna il tuo sprite e l'utente non lo vede: non nominarlo mai e non ripeterlo nel testo.
 - Se emerge qualcosa da ricordare a lungo (nome, preferenze, progetti, abitudini), aggiungi alla fine, su una riga a sé, \
 `[[REMEMBER: frase breve]]`. Anche questa è invisibile all'utente. Non ripetere cose già in memoria.
@@ -49,7 +49,8 @@ se la chiamata non è riuscita.
 
 def build_system_prompt(engine: str, facts: list[str], root: str = "", now: datetime | None = None,
                         total: int | None = None, archive: str | None = None,
-                        wardrobe: tuple[str, list[str]] | None = None, elevated: bool = False) -> str:
+                        wardrobe: tuple[str, list[str]] | None = None, elevated: bool = False,
+                        accessories: tuple[list[str], list[str]] | None = None, events: list[str] | None = None) -> str:
     now = now or datetime.now()
     parts = [BASE_PROMPT, GEMINI_ADDENDUM if engine == "gemini" else CLAUDE_ADDENDUM.format(root=root or "il progetto")]
     parts.append(f"\nCONTESTO: oggi è {now:%A %d %B %Y}, sono le {now:%H:%M}.")
@@ -69,6 +70,15 @@ def build_system_prompt(engine: str, facts: list[str], root: str = "", now: date
                      "cosa state facendo, umore, un'occasione): aggiungi su una riga a sé `[[OUTFIT: nome]]`, invisibile al Giocatore. "
                      "Scelte: " + "; ".join(f"{o} = {OUTFIT_LABELS.get(o, o)}" for o in options) + ". Fallo di rado e con naturalezza, "
                      "mai a ogni messaggio, e commenta il cambio con una frase.")
+    if accessories:
+        from .sprite_recipe import ACC_LABELS
+        worn, options = accessories
+        parts.append("ACCESSORI: ora porti " + (", ".join(ACC_LABELS.get(a, a) for a in worn) or "nessun accessorio") + ". Puoi metterne o "
+                     "toglierne quando ha senso: aggiungi su una riga a sé `[[ACC: nome1, nome2]]` con TUTTI quelli che vuoi indossare da ora "
+                     "(`[[ACC: none]]` per toglierli tutti), invisibile al Giocatore. Scelte: "
+                     + "; ".join(f"{o} = {ACC_LABELS.get(o, o)}" for o in options) + ". Usali con gusto e di rado, abbinati al vestito.")
+    if events:
+        parts.append("EVENTI RECENTI (cose fisiche appena successe, puoi accennarne se ti va): " + "; ".join(events) + ".")
     if engine != "gemini":
         parts.append("PRIVILEGI: stai girando come AMMINISTRATORE: puoi agire anche sui programmi eseguiti come amministratore. "
                      "Ogni comando ha comunque conferma. Le finestre UAC (schermata scura di Windows) restano fuori portata: "

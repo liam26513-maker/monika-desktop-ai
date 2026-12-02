@@ -20,6 +20,7 @@ from .config import save_user_setting
 from . import sysinfo
 from .initiative import Initiative
 from .router import MODE_LABELS, MODES
+from .touch import Touch
 from .sprite_recipe import DEFAULT_EXPRESSION, normalize_tag
 from .textproc import Reply, parse_reply
 
@@ -33,10 +34,49 @@ GREETING_NOKEY = ("[CONCERNED] Ehm... non riesco ancora a pensare: mi servono le
 class SpriteBank:
     """Expression -> pixmap with a safe fallback chain (tag -> SMILE -> any PNG -> painted placeholder)."""
 
-    def __init__(self, folder: Path, height: int, outfit: str | None = None):
-        self.root, self.height, self._cache = Path(folder), height, {}
+    def __init__(self, folder: Path, height: int, outfit: str | None = None, accessories=()):
+        self.root, self.height, self._cache, self._comp, self._ov = Path(folder), height, {}, {}, {}
         self.outfit = outfit
+        self.accessories = self._valid_acc(accessories)
         self.folder = self._resolve()
+
+    # ---- accessories: separate overlays so they work with every outfit ---------------------------
+    @property
+    def layered(self) -> bool:
+        """New-style sprites (hair left out, drawn as overlays); older flat installs already include the hair."""
+        return self.folder != self.root and (self.root / "_acc" / "_hair_back.png").exists()
+
+    def _valid_acc(self, names) -> tuple:
+        from .sprite_recipe import ACCESSORIES
+        return tuple(n for n in dict.fromkeys(names or ()) if n in ACCESSORIES and (self.root / "_acc" / f"{n}_back.png").exists())
+
+    def set_accessories(self, names) -> tuple:
+        self.accessories, self._comp = self._valid_acc(names), {}
+        return self.accessories
+
+    def _overlay(self, name: str) -> QPixmap | None:
+        if name not in self._ov:
+            raw = QPixmap(str(self.root / "_acc" / f"{name}.png"))
+            self._ov[name] = None if raw.isNull() else raw.scaledToHeight(self.height, Qt.SmoothTransformation)
+        return self._ov[name]
+
+    def _compose(self, key: str, base: QPixmap) -> QPixmap:
+        from .sprite_recipe import BEHIND
+        ck = (self.outfit, key, self.accessories)
+        if ck not in self._comp:
+            out = QPixmap(base.size())
+            out.fill(Qt.transparent)
+            p = QPainter(out)
+            order = ([f"{a}_back" for a in self.accessories] + ["_hair_back"]
+                     + [f"{a}_front" for a in self.accessories if a in BEHIND] + [None, "_hair_front"]
+                     + [f"{a}_front" for a in self.accessories if a not in BEHIND])
+            for name in order:
+                ov = base if name is None else self._overlay(name)
+                if ov is not None:
+                    p.drawPixmap(0, 0, ov)
+            p.end()
+            self._comp[ck] = out
+        return self._comp[ck]
 
     def _resolve(self) -> Path:
         """assets/sprites/<outfit>/ when it exists, else the flat folder (older installs)."""
@@ -46,7 +86,7 @@ class SpriteBank:
     def set_outfit(self, outfit: str) -> bool:
         if not (self.root / outfit).is_dir():
             return False
-        self.outfit, self._cache = outfit, {}
+        self.outfit, self._cache, self._comp = outfit, {}, {}
         self.folder = self._resolve()
         return True
 
@@ -67,12 +107,12 @@ class SpriteBank:
         for key in ([f"{tag}_talk"] if talking else []) + [tag, DEFAULT_EXPRESSION]:
             pm = self._load(key)
             if pm:
-                return pm
+                return self._compose(key, pm) if self.layered else pm
         for f in sorted(self.folder.glob("*.png")) if self.folder.exists() else []:
             if not f.name.startswith("_"):
                 pm = self._load(f.stem)
                 if pm:
-                    return pm
+                    return self._compose(f.stem, pm) if self.layered else pm
         return self._placeholder()
 
     def _placeholder(self) -> QPixmap:
@@ -246,7 +286,7 @@ class MonikaWindow(QWidget):
         ui = cfg["ui"]
         avail_h = QGuiApplication.primaryScreen().availableGeometry().height()
         self.sprite_h = min(ui["sprite_height"], max(260, avail_h - 130))   # small laptop screens: shrink to fit
-        self.sprites = SpriteBank(root / "assets" / "sprites", self.sprite_h, ui.get("outfit"))
+        self.sprites = SpriteBank(root / "assets" / "sprites", self.sprite_h, ui.get("outfit"), ui.get("accessories", ()))
         self.tag, self.mouth_open, self.busy, self.muted = DEFAULT_EXPRESSION, False, False, bool(cfg.get("muted"))
         self._token, self._typed_token, self._drag = 0, -1, None
         self._workers: list[QThread] = []
@@ -304,6 +344,11 @@ class MonikaWindow(QWidget):
         self._active_since, self._init_busy = time.time(), False
         self.init_timer = QTimer(self, interval=int(self.initiative.cfg["check_s"]) * 1000, timeout=self._initiative_tick)
         self.init_timer.start()
+        self.touch = Touch(cfg.get("touch", {}))
+        self._typing_reaction = False
+        self._rest_tag, self._restore_at, self._press_at, self._hit, self._hit_key = DEFAULT_EXPRESSION, 0.0, None, None, None
+        self.react_timer = QTimer(self, interval=250, timeout=self._react_tick)
+        self.setMouseTracking(True)   # hover without a pressed button: she feels the cursor like a hand
         self.bar = QFrame()
         self.bar.setObjectName("bar")
         hb = QHBoxLayout(self.bar)
@@ -396,7 +441,7 @@ class MonikaWindow(QWidget):
         self.sprite.setFixedSize(pm.size())
 
     def set_expression(self, tag: str) -> None:
-        self.tag = normalize_tag(tag)
+        self.tag = self._rest_tag = normalize_tag(tag)
         self._set_sprite()
 
     def _speaking(self) -> bool:
@@ -413,8 +458,11 @@ class MonikaWindow(QWidget):
         self.show_reply(parse_reply(raw), speak=speak)
 
     def show_reply(self, reply: Reply, speak: bool = True) -> None:
+        self._typing_reaction = False
         if reply.outfit:
             self.set_outfit(reply.outfit)
+        if reply.accessories is not None:
+            self.set_accessories(reply.accessories)
         self.set_expression(reply.tag)
         if reply.code_blocks:
             QApplication.clipboard().setText(max((c for _l, c in reply.code_blocks), key=len))
@@ -478,6 +526,7 @@ class MonikaWindow(QWidget):
             return
         self.input.clear()
         self.set_busy(True)
+        self._typing_reaction = False
         self.set_expression("THINKING")
         self.player.stop()
         self._token += 1
@@ -542,6 +591,65 @@ class MonikaWindow(QWidget):
             save_user_setting(["ui", "outfit"], name, self.root)
             self._set_sprite()
 
+    # ---- the mouse as a hand --------------------------------------------------------------------
+    def _sprite_pos(self, pos):
+        """Window position -> (x, y, w, h) inside her sprite, or None if the cursor is not on her body (transparent = nothing)."""
+        r = self.sprite.geometry()
+        x, y = int(pos.x()) - r.x(), int(pos.y()) - r.y()
+        if not (0 <= x < r.width() and 0 <= y < r.height()):
+            return None
+        pm = self.sprites.get(self.tag, self.mouth_open)
+        if self._hit_key != pm.cacheKey():
+            self._hit, self._hit_key = pm.toImage(), pm.cacheKey()
+        return (x, y, r.width(), r.height()) if self._hit.pixelColor(x, y).alpha() > 40 else None
+
+    def _touchable(self) -> bool:
+        talking = self.player.playbackState() == QMediaPlayer.PlayingState or (self.type_timer.isActive() and not self._typing_reaction)
+        return self.touch.enabled and self.isVisible() and not self.busy and not talking
+
+    def _on_hover(self, pos) -> None:
+        if not self._touchable():
+            return
+        hit = self._sprite_pos(pos)
+        now = time.monotonic()
+        if hit is None:
+            r = self.touch.leave(now)
+        else:
+            r = self.touch.move(*hit, now)
+            if self.touch.stage:
+                self._restore_at = max(self._restore_at, time.time() + 1.2)   # keep the pose while she is being stroked
+        if r:
+            self._react(r)
+
+    def _react(self, r) -> None:
+        self.tag = normalize_tag(r.tag)
+        self._set_sprite()
+        self._restore_at = time.time() + r.hold_s
+        if r.event:
+            self.assistant.note_event(r.event) if hasattr(self.assistant, "note_event") else None
+        if r.line and self._touchable():
+            self._token += 1
+            self._typing_reaction = True
+            self._start_typing(self._token, r.line)
+        self.react_timer.start()
+
+    def _react_tick(self) -> None:
+        r = self.touch.tick(time.monotonic())
+        if r:
+            self._react(r)
+        elif self.touch.stage == 0 and time.time() >= self._restore_at:
+            self.react_timer.stop()
+            if self.tag != self._rest_tag and not self.busy:
+                self.tag = self._rest_tag
+                self._set_sprite()
+
+    def set_accessories(self, names) -> None:
+        names = list(self.sprites.set_accessories(names))
+        if names != list(self.cfg["ui"].get("accessories", [])):
+            self.cfg["ui"]["accessories"] = names
+            save_user_setting(["ui", "accessories"], names, self.root)
+        self._set_sprite()
+
     def _initiative_tick(self) -> None:
         idle = sysinfo.idle_seconds()
         if idle >= 300:
@@ -595,6 +703,7 @@ class MonikaWindow(QWidget):
         if e.button() == Qt.LeftButton:
             self.activateWindow()   # frameless tool windows don't always take keyboard focus on click
             self._drag = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self._press_at = e.globalPosition().toPoint()
             if self.type_timer.isActive():   # click on the bubble finishes the typewriter
                 self._shown = len(self._full)
                 self.text.setPlainText(self._full)
@@ -604,11 +713,23 @@ class MonikaWindow(QWidget):
     def mouseMoveEvent(self, e) -> None:
         if self._drag is not None and e.buttons() & Qt.LeftButton:
             self.move(e.globalPosition().toPoint() - self._drag)
+        else:
+            self._on_hover(e.position())
+
+    def leaveEvent(self, e) -> None:
+        self._react_tick()
+        self.touch.leave(time.monotonic())
 
     def mouseReleaseEvent(self, e) -> None:
         if self._drag is not None:
+            moved = self._press_at is not None and (e.globalPosition().toPoint() - self._press_at).manhattanLength() > 5
             self._drag = None
-            save_user_setting(["ui", "position"], [self.x(), self.y()], self.root)
+            if moved:
+                save_user_setting(["ui", "position"], [self.x(), self.y()], self.root)
+            elif self._touchable() and (hit := self._sprite_pos(e.position())):
+                r = self.touch.click(*hit, time.monotonic())
+                if r:
+                    self._react(r)
 
     def contextMenuEvent(self, e) -> None:
         m = QMenu(self)
@@ -623,6 +744,9 @@ class MonikaWindow(QWidget):
         ini = QAction("Iniziativa di Monika (parla per prima)", m, checkable=True, checked=self.initiative.cfg["enabled"])
         ini.toggled.connect(self._set_initiative)
         m.addAction(ini)
+        tch = QAction("Reagisce al mouse (carezze e colpetti)", m, checkable=True, checked=self.touch.enabled)
+        tch.toggled.connect(self._set_touch)
+        m.addAction(tch)
         m.addAction("Dimentica tutto (azzera memoria)", self._forget)
         m.addSeparator()
         m.addAction("Esci", QApplication.instance().quit)
@@ -631,6 +755,10 @@ class MonikaWindow(QWidget):
     def _set_initiative(self, on: bool) -> None:
         self.initiative.cfg["enabled"] = on
         save_user_setting(["initiative", "enabled"], on, self.root)
+
+    def _set_touch(self, on: bool) -> None:
+        self.touch.cfg["enabled"] = on
+        save_user_setting(["touch", "enabled"], on, self.root)
 
     def _set_on_top(self, on: bool) -> None:
         self.setWindowFlag(Qt.WindowStaysOnTopHint, on)

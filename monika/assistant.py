@@ -100,7 +100,27 @@ class Assistant:
         cur = self.cfg.get("ui", {}).get("outfit", DEFAULT_OUTFIT)
         return (cur if cur in have else have[0]), have
 
+    def accessories(self) -> tuple[list[str], list[str]] | None:
+        """(worn now, installed accessories) or None when the accessory overlays are not installed."""
+        from .sprite_recipe import ACCESSORIES
+        d = self.root / "assets" / "sprites" / "_acc"
+        have = [n for n in ACCESSORIES if (d / f"{n}_back.png").exists()]
+        if not have:
+            return None
+        return [n for n in self.cfg.get("ui", {}).get("accessories", []) if n in have], have
+
+    def note_event(self, text: str) -> None:
+        """Something physical happened (she was petted...): she may mention it in her next answers (kept ~10 min)."""
+        self.events = [e for e in getattr(self, "events", []) if time.time() - e[0] < 600][-4:] + [(time.time(), text)]
+
     def _keep_outfit(self, reply: Reply) -> None:
+        acc = self.accessories()
+        if reply.accessories is not None:
+            if acc is None:
+                reply.accessories = None
+            else:
+                reply.accessories = [n for n in reply.accessories if n in acc[1]] if reply.accessories else []
+                self.cfg.setdefault("ui", {})["accessories"] = reply.accessories
         w = self.wardrobe()
         if reply.outfit and (w is None or reply.outfit not in w[1]):
             reply.outfit = None   # she asked for clothes that are not installed: ignore
@@ -112,7 +132,9 @@ class Assistant:
         vault = self.memory.vault
         from .sysinfo import is_admin
         return build_system_prompt(engine, self.memory.relevant_facts(query), str(self.root), total=total,
-                                   archive=str(vault) if vault else None, wardrobe=self.wardrobe(), elevated=is_admin())
+                                   archive=str(vault) if vault else None, wardrobe=self.wardrobe(), elevated=is_admin(),
+                                   accessories=self.accessories(),
+                                   events=[e[1] for e in getattr(self, "events", []) if time.time() - e[0] < 600])
 
     def _sticky(self, window_s: int = 300) -> str | None:
         """Engine of the last answer if it is fresh enough to be 'the conversation in progress'."""

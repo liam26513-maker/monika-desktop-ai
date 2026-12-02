@@ -108,6 +108,14 @@ Forzare un motore: `tts.engine` = `"edge"`, `"chatterbox"` o `"xtts"` in `config
 - **Amministratore:** `run_admin.bat` avvia Monika con i permessi di amministratore (Windows chiede conferma a te). Solo così
   i suoi clic e tasti arrivano ai programmi eseguiti come amministratore. Le conferme per ogni azione restano e mostrano
   «Come AMMINISTRATORE». La schermata scura dei prompt UAC non è raggiungibile da nessun programma: quella la gestisci tu.
+- **Accessori:** 27 tra nastri, orecchie, corone, fermagli, orecchini, collane e le cuffie di Miku. Sono livelli separati
+  (`assets/sprites/_acc/`) disegnati sopra qualunque vestito, nell'ordine giusto: i nastri dietro la testa, corone e clip sopra
+  la frangia. Monika li sceglie da sola con `[[ACC: nome1, nome2]]` (`[[ACC: none]]` per toglierli) e la scelta resta in
+  `ui.accessories`. Il cappello da strega di Marisa è escluso: la tesa è più larga dello sprite e verrebbe tagliata.
+- **Il mouse come una mano:** passando il cursore avanti e indietro sulla testa lei sente la carezza: prima `SHY`, poi `CONTENT`
+  (occhi chiusi, serena), poi `LAUGH`; quando smetti ti ringrazia. Un clic su di lei la sorprende; troppi clic di fila la fanno
+  protestare. Ha anche l'espressione nuova `CONTENT`. Reazioni e frasi sono pronte in `monika/touch.py` (nessuna chiamata a
+  Gemini/Claude, nessun costo), ma lei le ricorda e può parlarne. Non reagisce mentre sta pensando o parlando; si spegne dal menu.
 - **Strumenti PC aggiunti:** scorrere, trascinare, elencare/portare in primo piano finestre, attendere, leggere/scrivere gli appunti.
 
 ## Sprite
@@ -145,7 +153,7 @@ Per un Claude più potente/economico cambia `claude.model`. Mode, muto e posizio
 
 ```bash
 pip install -r requirements.txt pytest
-python -m pytest            # 135 test (2 solo su desktop vero): parser, router, memoria, strumenti, backend LLM (SDK simulati), TTS, voce, sprite, UI offscreen
+python -m pytest            # 0 test (2 solo su desktop vero): parser, router, memoria, strumenti, backend LLM (SDK simulati), TTS, voce, sprite, UI offscreen
 set MONIKA_GUI_TESTS=1 & python -m pytest tests/test_tools.py   # + prova dal vivo di type_text (apre una finestrella di prova su Windows)
 python -m monika --check    # rapporto hardware + motore vocale consigliato
 ```

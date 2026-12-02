@@ -238,3 +238,55 @@ def test_outfit_switch_swaps_sprites_persists_and_ignores_unknown(win, qapp, tmp
     import json
     assert json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))["ui"]["outfit"] == "santa"
     win._initiative_tick()                                         # must be safe to call with the real probes
+
+
+def test_stroking_and_poking_her_changes_the_sprite_then_restores_it(win, qapp):
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtTest import QTest
+    pump(qapp, until=lambda: not win.type_timer.isActive() and win.bubble.isVisible())
+    win.set_expression("SMILE")
+    g = win.sprite.geometry()
+    y = g.y() + int(g.height() * 0.2)
+    xs = [g.x() + int(g.width() * f) for f in (0.35, 0.45, 0.55, 0.65)]
+    seen = set()
+    for i in range(160):                                       # back-and-forth over the head
+        win._on_hover(QPointF(xs[i % 4 if (i // 4) % 2 == 0 else 3 - i % 4], y))
+        seen.add(win.tag)
+        win.touch._last_t -= 0.04                              # pretend time passes between samples
+    assert "SHY" in seen and win.tag in ("SHY", "CONTENT", "LAUGH")
+    win.touch._last_t -= 5; win._restore_at = 0                # she stops being stroked
+    win._react_tick()
+    pump(qapp, 0.05)
+    win._react_tick()
+    assert win.tag == "SMILE"
+    win.touch._last_t = -1e9
+    QTest.mouseClick(win, Qt.LeftButton, pos=QPoint(g.x() + g.width() // 2, g.y() + int(g.height() * 0.2)))
+    assert win.tag == "SURPRISED"
+    win.busy = True                                            # while she is thinking, touch does nothing
+    win.set_expression("THINKING")
+    win._on_hover(QPointF(xs[0], y))
+    assert win.tag == "THINKING"
+    win.touch.cfg["enabled"] = False
+    win.busy = False
+
+
+def test_accessories_are_layered_over_the_outfit_and_validated(win, qapp, tmp_path):
+    from PIL import Image
+    sp = tmp_path / "assets" / "sprites"
+    (sp / "def").mkdir(parents=True)
+    (sp / "_acc").mkdir()
+    Image.new("RGBA", (60, 80), (0, 0, 0, 0)).save(sp / "def" / "SMILE.png")
+    Image.new("RGBA", (60, 80), (0, 255, 0, 255)).save(sp / "_acc" / "_hair_back.png")
+    Image.new("RGBA", (60, 80), (0, 0, 0, 0)).save(sp / "_acc" / "_hair_front.png")
+    for n, col in (("ribbon_red", (255, 0, 0, 255)),):
+        Image.new("RGBA", (60, 80), (0, 0, 0, 0)).save(sp / "_acc" / f"{n}_back.png")
+        Image.new("RGBA", (60, 80), col).save(sp / "_acc" / f"{n}_front.png")
+    win.sprites.set_outfit("def")
+    assert win.sprites.layered and win.sprites.get("SMILE").toImage().pixelColor(3, 3).green() == 255   # back hair overlay
+    win.set_accessories(["ribbon_red", "not_a_thing"])
+    assert win.sprites.accessories == ("ribbon_red",)
+    assert win.sprites.get("SMILE").toImage().pixelColor(3, 3).red() == 255                              # "top" accessory over everything
+    import json
+    assert json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))["ui"]["accessories"] == ["ribbon_red"]
+    win.set_accessories([])
+    assert win.sprites.accessories == ()
