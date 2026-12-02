@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, QRect, Qt, QThread, QTimer, QUrl, Signal
@@ -16,6 +17,8 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, 
 
 from . import autostart
 from .config import save_user_setting
+from . import sysinfo
+from .initiative import Initiative
 from .router import MODE_LABELS, MODES
 from .sprite_recipe import DEFAULT_EXPRESSION, normalize_tag
 from .textproc import Reply, parse_reply
@@ -30,8 +33,22 @@ GREETING_NOKEY = ("[CONCERNED] Ehm... non riesco ancora a pensare: mi servono le
 class SpriteBank:
     """Expression -> pixmap with a safe fallback chain (tag -> SMILE -> any PNG -> painted placeholder)."""
 
-    def __init__(self, folder: Path, height: int):
-        self.folder, self.height, self._cache = Path(folder), height, {}
+    def __init__(self, folder: Path, height: int, outfit: str | None = None):
+        self.root, self.height, self._cache = Path(folder), height, {}
+        self.outfit = outfit
+        self.folder = self._resolve()
+
+    def _resolve(self) -> Path:
+        """assets/sprites/<outfit>/ when it exists, else the flat folder (older installs)."""
+        sub = self.root / self.outfit if self.outfit else None
+        return sub if sub is not None and sub.is_dir() else self.root
+
+    def set_outfit(self, outfit: str) -> bool:
+        if not (self.root / outfit).is_dir():
+            return False
+        self.outfit, self._cache = outfit, {}
+        self.folder = self._resolve()
+        return True
 
     def _load(self, key: str) -> QPixmap | None:
         if key in self._cache:
@@ -179,6 +196,20 @@ class GlanceWorker(QThread):
             self.done.emit(None)
 
 
+class InitiativeWorker(QThread):
+    done = Signal(object, str)
+
+    def __init__(self, assistant, mode: str, kind: str, info: dict):
+        super().__init__()
+        self.assistant, self.mode, self.kind, self.info = assistant, mode, kind, info
+
+    def run(self) -> None:
+        try:
+            self.done.emit(self.assistant.initiate(self.mode, self.kind, self.info), self.kind)
+        except Exception:  # noqa: BLE001 - when she cannot speak first (quota, network) she simply stays quiet
+            self.done.emit(None, self.kind)
+
+
 class SpeechWorker(QThread):
     ready = Signal(int, object)   # token, path|None
 
@@ -215,7 +246,7 @@ class MonikaWindow(QWidget):
         ui = cfg["ui"]
         avail_h = QGuiApplication.primaryScreen().availableGeometry().height()
         self.sprite_h = min(ui["sprite_height"], max(260, avail_h - 130))   # small laptop screens: shrink to fit
-        self.sprites = SpriteBank(root / "assets" / "sprites", self.sprite_h)
+        self.sprites = SpriteBank(root / "assets" / "sprites", self.sprite_h, ui.get("outfit"))
         self.tag, self.mouth_open, self.busy, self.muted = DEFAULT_EXPRESSION, False, False, bool(cfg.get("muted"))
         self._token, self._typed_token, self._drag = 0, -1, None
         self._workers: list[QThread] = []
@@ -269,6 +300,10 @@ class MonikaWindow(QWidget):
         self.watch_timer = QTimer(self, interval=int(cfg.get("watch", {}).get("interval_s", 45)) * 1000,
                                   timeout=self._glance)
         self._glancing = False
+        self.initiative = Initiative(cfg.get("initiative", {}))
+        self._active_since, self._init_busy = time.time(), False
+        self.init_timer = QTimer(self, interval=int(self.initiative.cfg["check_s"]) * 1000, timeout=self._initiative_tick)
+        self.init_timer.start()
         self.bar = QFrame()
         self.bar.setObjectName("bar")
         hb = QHBoxLayout(self.bar)
@@ -345,7 +380,7 @@ class MonikaWindow(QWidget):
         menu.addAction("Esci", QApplication.instance().quit)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(lambda r: self._toggle_visible() if r == QSystemTrayIcon.Trigger else None)
-        self.tray.setToolTip("Monika")
+        self.tray.setToolTip("Monika (amministratore)" if sysinfo.is_admin() else "Monika")
         self.tray.show()
 
     def _toggle_visible(self) -> None:
@@ -378,6 +413,8 @@ class MonikaWindow(QWidget):
         self.show_reply(parse_reply(raw), speak=speak)
 
     def show_reply(self, reply: Reply, speak: bool = True) -> None:
+        if reply.outfit:
+            self.set_outfit(reply.outfit)
         self.set_expression(reply.tag)
         if reply.code_blocks:
             QApplication.clipboard().setText(max((c for _l, c in reply.code_blocks), key=len))
@@ -500,6 +537,36 @@ class MonikaWindow(QWidget):
         if reply is not None and self.eye.isChecked() and not self.busy:
             self.show_reply(reply)
 
+    def set_outfit(self, name: str) -> None:
+        if name and name != self.sprites.outfit and self.sprites.set_outfit(name):
+            save_user_setting(["ui", "outfit"], name, self.root)
+            self._set_sprite()
+
+    def _initiative_tick(self) -> None:
+        idle = sysinfo.idle_seconds()
+        if idle >= 300:
+            self._active_since = time.time()   # a real break resets the "working for N minutes" clock
+        msgs = self.assistant.memory.messages
+        age = time.time() - msgs[-1]["ts"] if msgs else None
+        busy = self.busy or self._init_busy or self._glancing or not self.isVisible()
+        d = self.initiative.decide(datetime.now(), time.time(), idle, time.time() - self._active_since, age,
+                                   sysinfo.foreground_is_fullscreen(), busy)
+        if d is None:
+            return
+        kind, info = d
+        if kind == "break":
+            self._active_since = time.time()
+        self._init_busy = True
+        w = InitiativeWorker(self.assistant, self.pill.mode(), kind, info)
+        w.done.connect(self._on_initiative)
+        self._keep(w)
+        w.start()
+
+    def _on_initiative(self, reply, _kind: str) -> None:
+        self._init_busy = False
+        if reply is not None and not self.busy:
+            self.show_reply(reply)
+
     def toggle_mute(self) -> None:
         self.muted = not self.muted
         if self.muted:
@@ -553,10 +620,17 @@ class MonikaWindow(QWidget):
             auto = QAction("Avvia con Windows", m, checkable=True, checked=autostart.is_enabled())
             auto.toggled.connect(lambda on: autostart.set_enabled(on, self.root))
             m.addAction(auto)
+        ini = QAction("Iniziativa di Monika (parla per prima)", m, checkable=True, checked=self.initiative.cfg["enabled"])
+        ini.toggled.connect(self._set_initiative)
+        m.addAction(ini)
         m.addAction("Dimentica tutto (azzera memoria)", self._forget)
         m.addSeparator()
         m.addAction("Esci", QApplication.instance().quit)
         m.exec(e.globalPos())
+
+    def _set_initiative(self, on: bool) -> None:
+        self.initiative.cfg["enabled"] = on
+        save_user_setting(["initiative", "enabled"], on, self.root)
 
     def _set_on_top(self, on: bool) -> None:
         self.setWindowFlag(Qt.WindowStaysOnTopHint, on)

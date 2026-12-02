@@ -4,11 +4,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from .sprite_recipe import normalize_tag
+from .sprite_recipe import normalize_outfit, normalize_tag
 
 _TAG_RE = re.compile(r"\[([A-Za-z_ ]{3,20})\]")
 _LEADING_TAG_RE = re.compile(r"^\s*\[([A-Za-z_ ]{3,20})\]\s*")
 _REMEMBER_RE = re.compile(r"\[\[\s*REMEMBER\s*:\s*(.+?)\s*\]\]", re.S | re.I)
+_OUTFIT_RE = re.compile(r"\[\[\s*OUTFIT\s*:\s*(.+?)\s*\]\]", re.S | re.I)
 _CODE_BLOCK_RE = re.compile(r"```([\w+#-]*)\n?(.*?)```", re.S)
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 _WIN_PATH_RE = re.compile(r"[A-Za-z]:\\[^\s\"'<>|]{12,}")
@@ -26,6 +27,7 @@ class Reply:
     code_blocks: list[tuple[str, str]] = field(default_factory=list)  # (language, code)
     engine: str = ""
     notice: str = ""
+    outfit: str | None = None       # clothes she chose with [[OUTFIT: name]] (validated; None = unchanged)
 
 
 def parse_reply(raw: str) -> Reply:
@@ -33,6 +35,8 @@ def parse_reply(raw: str) -> Reply:
     raw = raw or ""
     memories = [m.strip() for m in _REMEMBER_RE.findall(raw)]
     body = _REMEMBER_RE.sub("", raw)
+    outfit = next((o for o in map(normalize_outfit, _OUTFIT_RE.findall(body)) if o), None)
+    body = _OUTFIT_RE.sub("", body)
     m = _LEADING_TAG_RE.match(body)
     tag = normalize_tag(m.group(1)) if m else "SMILE"
     if m:
@@ -44,7 +48,7 @@ def parse_reply(raw: str) -> Reply:
     blocks = [(lang, code.strip("\n")) for lang, code in _CODE_BLOCK_RE.findall(body)]
     shown = _CODE_BLOCK_RE.sub(lambda mm: _code_note(mm.group(2)), body)
     shown = re.sub(r"\n{3,}", "\n\n", shown).strip()
-    return Reply(tag=tag, text=shown, raw=body, memories=memories, code_blocks=blocks)
+    return Reply(tag=tag, text=shown, raw=body, memories=memories, code_blocks=blocks, outfit=outfit)
 
 
 def _known_tag_keys() -> set[str]:
@@ -59,7 +63,7 @@ def _code_note(code: str) -> str:
 
 def clean_for_speech(text: str, max_chars: int = 420) -> str:
     """Make a reply speakable: no tags, code, long paths, URLs or markdown; capped at a sentence end."""
-    t = _REMEMBER_RE.sub("", text or "")
+    t = _OUTFIT_RE.sub("", _REMEMBER_RE.sub("", text or ""))
     t = _CODE_BLOCK_RE.sub(" ", t)
     t = _INLINE_CODE_RE.sub(r"\1", t)
     t = _TAG_RE.sub(" ", t)

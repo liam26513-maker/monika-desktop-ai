@@ -122,7 +122,11 @@ class ToolBox:
         if fn is None:
             return f"ERRORE: strumento sconosciuto '{name}'"
         if name in DANGEROUS and self.confirm_dangerous and name not in self.always:
-            verdict = self.confirm(name, self.describe_full(name, args)) if self.confirm else "deny"
+            summary = self.describe_full(name, args)
+            if sys.platform == "win32":
+                from .sysinfo import is_admin
+                summary = ("⚠ Come AMMINISTRATORE\n" if is_admin() else "") + summary
+            verdict = self.confirm(name, summary) if self.confirm else "deny"
             if verdict is True:
                 verdict = "once"
             if verdict == "always":
@@ -381,7 +385,8 @@ class ToolBox:
         gui = self._gui()
         if x is not None and y is not None:
             gui.moveTo(int(x / k), int(y / k))
-        gui.scroll(int(amount))
+        # pyautogui counts raw wheel units on Windows (120 = one notch): without this a 'scroll 5' barely moves
+        gui.scroll(int(amount) * (120 if sys.platform == "win32" else 1))
         return f"Scorso di {amount}."
 
     def t_drag(self, x1: int, y1: int, x2: int, y2: int):
@@ -425,8 +430,19 @@ class ToolBox:
         u = ctypes.windll.user32
         if u.IsIconic(hit[0]):
             u.ShowWindow(hit[0], 9)   # SW_RESTORE
-        u.keybd_event(0x12, 0, 0, 0); u.keybd_event(0x12, 0, 2, 0)   # tap Alt: lets SetForegroundWindow succeed
-        u.SetForegroundWindow(hit[0])
+        # Share input state with the current foreground thread so Windows lets us take focus. (A fake Alt tap works too, but it
+        # opens the target's menu bar and swallows the next keystrokes: never do that.)
+        cur = ctypes.windll.kernel32.GetCurrentThreadId()
+        fg_t = u.GetWindowThreadProcessId(u.GetForegroundWindow(), None)
+        attached = bool(fg_t and fg_t != cur and u.AttachThreadInput(cur, fg_t, True))
+        try:
+            u.BringWindowToTop(hit[0])
+            u.SetForegroundWindow(hit[0])
+        finally:
+            if attached:
+                u.AttachThreadInput(cur, fg_t, False)
+        if u.GetForegroundWindow() != hit[0]:
+            return f"ERRORE: Windows non ha permesso di portare «{hit[1]}» in primo piano (programma come amministratore?)."
         return f"In primo piano: «{hit[1]}»"
 
     def t_wait(self, seconds: int):

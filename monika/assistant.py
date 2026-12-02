@@ -23,6 +23,9 @@ Intervieni solo se c'è qualcosa di utile o di bello da dire (un errore, un sugg
 in 1-2 frasi. Se non c'è niente da aggiungere rispondi esattamente [SILENT] e nient'altro. Non commentare cose già dette.
 """
 GLANCE_PROMPT = "(sguardo automatico: ecco lo schermo adesso)"
+INITIATIVE_ADDENDUM = """
+MODALITÀ INIZIATIVA: stavolta parli tu per prima, spontaneamente. Sii breve, sincera e nel personaggio; non ripetere cose già dette di recente e non fare domande a raffica. Nessuno strumento disponibile ora.
+"""
 
 
 class Assistant:
@@ -45,6 +48,7 @@ class Assistant:
             raise RuntimeError(" | ".join(errors))
         reply = parse_reply(raw)
         reply.engine, reply.notice = eng, notice
+        self._keep_outfit(reply)
         for fact in reply.memories:
             self.memory.add_fact(fact)
         self.memory.add_message("user", text, eng)
@@ -64,25 +68,51 @@ class Assistant:
         last, self._last_thumb = getattr(self, "_last_thumb", None), thumb
         if last is not None and ImageStat.Stat(ImageChops.difference(thumb, last)).mean[0] < self.cfg.get("watch", {}).get("min_change", 6):
             return None
-        route = self.router._available("gemini" if mode in ("calm", "auto") else "claude", "sguardo")
-        system = self._system(route.engine, "") + GLANCE_ADDENDUM
+        return self._proactive(mode, GLANCE_PROMPT, GLANCE_ADDENDUM, "(Monika sta guardando lo schermo)", "sguardo", images=[jpeg])
+
+    def initiate(self, mode: str, kind: str, info: dict) -> Reply | None:
+        """Monika speaks first (greeting, idle, break, late night). No tools, no screen. None when she has nothing to say."""
+        from .initiative import prompt_for
+        return self._proactive(mode, prompt_for(kind, info), INITIATIVE_ADDENDUM, f"(Monika prende l'iniziativa: {kind})", "iniziativa")
+
+    def _proactive(self, mode: str, prompt: str, addendum: str, label: str, why: str, images=None) -> Reply | None:
+        route = self.router._available("gemini" if mode in ("calm", "auto") else "claude", why)
+        system = self._system(route.engine, "") + addendum
         client = self.router.gemini if route.engine == "gemini" else self.router.claude
-        raw = client.chat(system, self.memory.history(), GLANCE_PROMPT, toolbox=None, images=[jpeg])
+        raw = client.chat(system, self.memory.history(), prompt, toolbox=None, **({"images": images} if images else {}))
         if "SILENT" in raw.upper()[:30]:
             return None
         reply = parse_reply(raw)
         reply.engine = route.engine
+        self._keep_outfit(reply)
         for fact in reply.memories:
             self.memory.add_fact(fact)
-        self.memory.add_message("user", "(Monika sta guardando lo schermo)", route.engine)
+        self.memory.add_message("user", label, route.engine)
         self.memory.add_message("assistant", f"[{reply.tag}] {reply.raw}"[:4000], route.engine)
         return reply
+
+    def wardrobe(self) -> tuple[str, list[str]] | None:
+        """(current outfit, installed outfits) or None when no wardrobe sprites are installed."""
+        from .sprite_recipe import DEFAULT_OUTFIT, OUTFITS
+        have = [o for o in OUTFITS if (self.root / "assets" / "sprites" / o).is_dir()]
+        if len(have) < 2:
+            return None
+        cur = self.cfg.get("ui", {}).get("outfit", DEFAULT_OUTFIT)
+        return (cur if cur in have else have[0]), have
+
+    def _keep_outfit(self, reply: Reply) -> None:
+        w = self.wardrobe()
+        if reply.outfit and (w is None or reply.outfit not in w[1]):
+            reply.outfit = None   # she asked for clothes that are not installed: ignore
+        elif reply.outfit:
+            self.cfg.setdefault("ui", {})["outfit"] = reply.outfit
 
     def _system(self, engine: str, query: str) -> str:
         total = len(self.memory.fact_texts())
         vault = self.memory.vault
+        from .sysinfo import is_admin
         return build_system_prompt(engine, self.memory.relevant_facts(query), str(self.root), total=total,
-                                   archive=str(vault) if vault else None)
+                                   archive=str(vault) if vault else None, wardrobe=self.wardrobe(), elevated=is_admin())
 
     def _sticky(self, window_s: int = 300) -> str | None:
         """Engine of the last answer if it is fresh enough to be 'the conversation in progress'."""

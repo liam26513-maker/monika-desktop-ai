@@ -10,6 +10,7 @@ from monika.ui import MonikaWindow, SpriteBank
 
 class Mem:
     cleared = False
+    messages: list = []
 
     def clear(self):
         self.cleared = True
@@ -219,3 +220,21 @@ def test_bar_keeps_room_to_type(win):
     """Regression: adding the eye button squeezed the input to 76 px (placeholder cut off)."""
     assert win.input.minimumWidth() >= 110          # offscreen fonts are wider than real ones: check the guarantee, not the pixels
     assert all(win.bar.rect().contains(b.geometry()) for b in (win.input, win.pill, win.eye, win.mute))
+
+
+def test_outfit_switch_swaps_sprites_persists_and_ignores_unknown(win, qapp, tmp_path):
+    from PIL import Image
+    for name, color in (("def", (200, 0, 0, 255)), ("santa", (0, 0, 200, 255))):
+        d = tmp_path / "assets" / "sprites" / name
+        d.mkdir(parents=True)
+        Image.new("RGBA", (60, 80), color).save(d / "SMILE.png")
+    win.sprites.set_outfit("def")
+    win._cache_reset = win.sprites._cache.clear()
+    before = win.sprites.get("SMILE").toImage().pixelColor(5, 5).blue()
+    win.set_outfit("nonexistent")
+    assert win.sprites.outfit == "def"
+    win.set_outfit("santa")
+    assert win.sprites.outfit == "santa" and win.sprites.get("SMILE").toImage().pixelColor(5, 5).blue() > before
+    import json
+    assert json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))["ui"]["outfit"] == "santa"
+    win._initiative_tick()                                         # must be safe to call with the real probes

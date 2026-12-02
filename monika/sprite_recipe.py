@@ -18,6 +18,19 @@ CANVAS = (1280, 850)
 OUTFITS = ("def", "blackdress", "blackpinkdress", "nou_shirt", "santa")
 HAIRS = ("def", "down", "downtiedstrand", "braided")
 DEFAULT_OUTFIT, DEFAULT_HAIR = "def", "def"
+OUTFIT_ALIASES = {"divisa": "def", "uniforme": "def", "uniform": "def", "default": "def", "scuola": "def", "vestito nero": "blackdress",
+                  "abito nero": "blackdress", "nero": "blackdress", "black": "blackdress", "rosa": "blackpinkdress",
+                  "maglietta": "nou_shirt", "t-shirt": "nou_shirt", "tshirt": "nou_shirt", "casual": "nou_shirt",
+                  "natale": "santa", "natalizio": "santa", "rosso": "santa", "christmas": "santa"}
+OUTFIT_LABELS = {"def": "la divisa del club", "blackdress": "vestito nero elegante", "blackpinkdress": "vestito nero con dettagli rosa",
+                 "nou_shirt": "maglietta colorata, casual", "santa": "maglione rosso natalizio"}
+
+
+def normalize_outfit(name: str | None) -> str | None:
+    """Model-produced outfit name -> known outfit, or None (never invent a folder that does not exist)."""
+    n = (name or "").strip().strip("[]").lower().replace(" ", "_") if (name or "").strip().lower() not in OUTFIT_ALIASES else (name or "").strip().lower()
+    n = OUTFIT_ALIASES.get(n, n)
+    return n if n in OUTFITS else None
 
 
 def base_back(outfit: str = DEFAULT_OUTFIT, hair: str = DEFAULT_HAIR) -> list[str]:

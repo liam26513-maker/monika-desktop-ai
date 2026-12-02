@@ -218,7 +218,7 @@ def test_new_desktop_tools_are_gated_correctly(tb, monkeypatch):
     tb.confirm = lambda n, s: (tb.seen.append(n) or "once")
     assert "Scorso" in tb.call("scroll", {"amount": -3, "x": 10, "y": 20}) and tb.seen == []   # scrolling is free
     assert "Trascinato" in tb.call("drag", {"x1": 1, "y1": 2, "x2": 3, "y2": 4}) and tb.seen == ["drag"]
-    assert ("scroll", -3) in calls and any(c[0] == "drag" for c in calls)
+    assert ("scroll", -3 * (120 if sys.platform == "win32" else 1)) in calls and any(c[0] == "drag" for c in calls)
     assert "Atteso 0" in tb.call("wait", {"seconds": -5})
     tb.confirm = lambda n, s: "deny"
     assert tb.call("clipboard_get", {}).startswith("NEGATO") and tb.call("clipboard_set", {"text": "x"}).startswith("NEGATO")

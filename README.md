@@ -96,6 +96,20 @@ Se il cloning fallisce a runtime, torna a edge-tts senza interruzioni. Il testo 
 
 Forzare un motore: `tts.engine` = `"edge"`, `"chatterbox"` o `"xtts"` in `config.json`.
 
+## Iniziativa, guardaroba e amministratore
+
+- **Iniziativa:** Monika parla per prima, ma di rado: un saluto quando torni dopo qualche ora, una battuta se non tocchi il PC
+  da 20 minuti, una pausa dopo ~100 minuti di lavoro continuo, un richiamo gentile se è notte fonda. Mai quando un gioco o
+  un video è a schermo intero, mai più di 6 volte al giorno né a meno di 25 minuti l'una dall'altra, e può restare zitta
+  (`[SILENT]`). Si spegne dal menu (tasto destro) o con `initiative.enabled: false`; le soglie sono in `config.default.json`.
+- **Guardaroba:** `python scripts/download_sprites.py` crea una cartella per vestito in `assets/sprites/<vestito>/`. Monika
+  sceglie da sola quando cambiarsi (ora, stagione, occasione) con una direttiva invisibile `[[OUTFIT: nome]]`; la scelta resta
+  salvata in `ui.outfit`. Vestiti non installati vengono ignorati.
+- **Amministratore:** `run_admin.bat` avvia Monika con i permessi di amministratore (Windows chiede conferma a te). Solo così
+  i suoi clic e tasti arrivano ai programmi eseguiti come amministratore. Le conferme per ogni azione restano e mostrano
+  «Come AMMINISTRATORE». La schermata scura dei prompt UAC non è raggiungibile da nessun programma: quella la gestisci tu.
+- **Strumenti PC aggiunti:** scorrere, trascinare, elencare/portare in primo piano finestre, attendere, leggere/scrivere gli appunti.
+
 ## Sprite
 
 `scripts/download_sprites.py` scarica **38 layer** dal repository *Monika After Story* (commit fissato, così non si rompe se
@@ -131,7 +145,7 @@ Per un Claude più potente/economico cambia `claude.model`. Mode, muto e posizio
 
 ```bash
 pip install -r requirements.txt pytest
-python -m pytest            # 128 test (2 solo su desktop vero): parser, router, memoria, strumenti, backend LLM (SDK simulati), TTS, voce, sprite, UI offscreen
+python -m pytest            # 135 test (2 solo su desktop vero): parser, router, memoria, strumenti, backend LLM (SDK simulati), TTS, voce, sprite, UI offscreen
 set MONIKA_GUI_TESTS=1 & python -m pytest tests/test_tools.py   # + prova dal vivo di type_text (apre una finestrella di prova su Windows)
 python -m monika --check    # rapporto hardware + motore vocale consigliato
 ```

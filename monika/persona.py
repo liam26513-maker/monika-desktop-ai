@@ -48,7 +48,8 @@ se la chiamata non è riuscita.
 
 
 def build_system_prompt(engine: str, facts: list[str], root: str = "", now: datetime | None = None,
-                        total: int | None = None, archive: str | None = None) -> str:
+                        total: int | None = None, archive: str | None = None,
+                        wardrobe: tuple[str, list[str]] | None = None, elevated: bool = False) -> str:
     now = now or datetime.now()
     parts = [BASE_PROMPT, GEMINI_ADDENDUM if engine == "gemini" else CLAUDE_ADDENDUM.format(root=root or "il progetto")]
     parts.append(f"\nCONTESTO: oggi è {now:%A %d %B %Y}, sono le {now:%H:%M}.")
@@ -61,4 +62,17 @@ def build_system_prompt(engine: str, facts: list[str], root: str = "", now: date
     if archive and engine != "gemini":
         parts.append(f"ARCHIVIO COMPLETO: tutti i ricordi e le conversazioni passate sono file Markdown in {archive} "
                      "(Fatti.md e Conversazioni/<data>.md). Se ti serve un dettaglio più vecchio, cercalo con find_files/read_file.")
+    if wardrobe:
+        from .sprite_recipe import OUTFIT_LABELS
+        cur, options = wardrobe
+        parts.append(f"GUARDAROBA: ora indossi {OUTFIT_LABELS.get(cur, cur)}. Puoi cambiarti quando ha senso (ora del giorno, stagione, "
+                     "cosa state facendo, umore, un'occasione): aggiungi su una riga a sé `[[OUTFIT: nome]]`, invisibile al Giocatore. "
+                     "Scelte: " + "; ".join(f"{o} = {OUTFIT_LABELS.get(o, o)}" for o in options) + ". Fallo di rado e con naturalezza, "
+                     "mai a ogni messaggio, e commenta il cambio con una frase.")
+    if engine != "gemini":
+        parts.append("PRIVILEGI: stai girando come AMMINISTRATORE: puoi agire anche sui programmi eseguiti come amministratore. "
+                     "Ogni comando ha comunque conferma. Le finestre UAC (schermata scura di Windows) restano fuori portata: "
+                     "se ne compare una, chiedi al Giocatore di rispondere lui." if elevated else
+                     "PRIVILEGI: giri con i permessi normali: i programmi eseguiti come amministratore non rispondono ai tuoi clic e "
+                     "tasti. Se serve, dillo al Giocatore: può riavviarti con run_admin.bat. Le finestre UAC le gestisce sempre lui.")
     return "\n".join(parts)

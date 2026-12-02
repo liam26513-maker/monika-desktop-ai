@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Download Monika's sprite layers from GitHub and assemble one PNG per expression.
 
-    python scripts/download_sprites.py            # download (cached) + assemble
+    python scripts/download_sprites.py            # download (cached) + assemble every outfit into assets/sprites/<outfit>/
     python scripts/download_sprites.py --offline  # re-assemble from cached layers only
     python scripts/download_sprites.py --sheet    # also write a contact sheet to inspect results
 
@@ -93,29 +93,47 @@ def compose(stack: list[str]) -> Image.Image:
     return canvas
 
 
-def assemble(outfit: str = R.DEFAULT_OUTFIT, hair: str = R.DEFAULT_HAIR) -> dict:
-    frames: dict[str, Image.Image] = {}
-    for name in R.EXPRESSIONS:
-        for talking in (False, True):
-            frames[f"{name}{'_talk' if talking else ''}"] = compose(R.layer_stack(name, talking=talking, outfit=outfit, hair=hair))
-    # one shared crop so the head never jumps between expressions
-    box = None
-    for im in frames.values():
-        b = im.getchannel("A").getbbox()
-        box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
-    OUT.mkdir(parents=True, exist_ok=True)
+def _frames(outfit: str, hair: str) -> dict[str, Image.Image]:
+    return {f"{name}{'_talk' if talking else ''}": compose(R.layer_stack(name, talking=talking, outfit=outfit, hair=hair))
+            for name in R.EXPRESSIONS for talking in (False, True)}
+
+
+def _union(boxes):
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
+def assemble(outfit: str = R.DEFAULT_OUTFIT, hair: str = R.DEFAULT_HAIR, dest: Path | None = None, box=None) -> dict:
+    """One outfit -> dest (default OUT). `box` lets several outfits share one crop so the head never jumps."""
+    dest = Path(dest) if dest else OUT
+    frames = _frames(outfit, hair)
+    box = box or _union([im.getchannel("A").getbbox() for im in frames.values()])   # shared by every expression
+    dest.mkdir(parents=True, exist_ok=True)
     for key, im in frames.items():
-        im.crop(box).save(OUT / f"{key}.png", optimize=True)
+        im.crop(box).save(dest / f"{key}.png", optimize=True)
     meta = {"crop": box, "size": [box[2] - box[0], box[3] - box[1]], "expressions": list(R.EXPRESSIONS),
-            "outfit": outfit, "hair": hair,
-            "source": f"https://github.com/{R.REPO}/tree/{R.COMMIT}"}
+            "outfit": outfit, "hair": hair, "source": f"https://github.com/{R.REPO}/tree/{R.COMMIT}"}
+    (dest / "manifest.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return meta
+
+
+def assemble_wardrobe(hair: str = R.DEFAULT_HAIR) -> dict:
+    """Every outfit -> assets/sprites/<outfit>/, all with the same crop (Monika can change clothes without a jump)."""
+    sets = {o: _frames(o, hair) for o in R.OUTFITS}
+    box = _union([im.getchannel("A").getbbox() for fr in sets.values() for im in fr.values()])
+    for o, fr in sets.items():
+        (OUT / o).mkdir(parents=True, exist_ok=True)
+        for key, im in fr.items():
+            im.crop(box).save(OUT / o / f"{key}.png", optimize=True)
+    meta = {"crop": box, "size": [box[2] - box[0], box[3] - box[1]], "expressions": list(R.EXPRESSIONS),
+            "outfits": list(R.OUTFITS), "hair": hair, "source": f"https://github.com/{R.REPO}/tree/{R.COMMIT}"}
     (OUT / "manifest.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return meta
 
 
-def contact_sheet() -> Path:
+def contact_sheet(outfit: str = R.DEFAULT_OUTFIT) -> Path:
     names = list(R.EXPRESSIONS)
-    ims = [Image.open(OUT / f"{n}.png") for n in names]
+    folder = OUT / outfit if (OUT / outfit).is_dir() else OUT
+    ims = [Image.open(folder / f"{n}.png") for n in names]
     w, h = ims[0].size
     s = 0.34
     tw, th = int(w * s), int(h * s)
@@ -133,7 +151,6 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--offline", action="store_true", help="skip downloading, use cached layers")
     ap.add_argument("--sheet", action="store_true", help="write assets/sprites/_contact_sheet.png")
-    ap.add_argument("--outfit", default=None, choices=R.OUTFITS, help="clothes (default: ui.outfit in config, else 'def')")
     ap.add_argument("--hair", default=None, choices=R.HAIRS, help="hair style (default: ui.hair in config, else 'def')")
     ap.add_argument("--list", action="store_true", help="print the available outfits and hair styles")
     a = ap.parse_args(argv)
@@ -142,12 +159,11 @@ def main(argv=None) -> int:
         print("hair:  ", ", ".join(R.HAIRS))
         return 0
     from monika.config import load_config
-    ui = load_config().get("ui", {})
-    outfit, hair = a.outfit or ui.get("outfit", R.DEFAULT_OUTFIT), a.hair or ui.get("hair", R.DEFAULT_HAIR)
-    if outfit not in R.OUTFITS or hair not in R.HAIRS:
-        print(f"Unknown outfit/hair: {outfit}/{hair}. Use --list.", file=sys.stderr)
+    hair = a.hair or load_config().get("ui", {}).get("hair", R.DEFAULT_HAIR)
+    if hair not in R.HAIRS:
+        print(f"Unknown hair: {hair}. Use --list.", file=sys.stderr)
         return 1
-    paths = R.all_layer_paths(outfit, hair)
+    paths = sorted({p for o in R.OUTFITS for p in R.all_layer_paths(o, hair)})
     if not a.offline:
         print(f"Downloading {len(paths)} layers from {R.REPO}@{R.COMMIT[:7]} ...")
         failed = download(paths)
@@ -159,8 +175,8 @@ def main(argv=None) -> int:
     if missing:
         print(f"Missing cached layers (run without --offline): {missing[:3]}...", file=sys.stderr)
         return 1
-    meta = assemble(outfit, hair)
-    print(f"OK [{outfit}/{hair}]: {len(R.EXPRESSIONS)} expressions (+talk frames) -> {OUT}  size={meta['size']}")
+    meta = assemble_wardrobe(hair)
+    print(f"OK [{len(R.OUTFITS)} outfits, hair {hair}]: {len(R.EXPRESSIONS)} expressions (+talk frames) -> {OUT}  size={meta['size']}")
     if a.sheet:
         print("Contact sheet:", contact_sheet())
     return 0
