@@ -153,7 +153,7 @@ Per un Claude più potente/economico cambia `claude.model`. Mode, muto e posizio
 
 ```bash
 pip install -r requirements.txt pytest
-python -m pytest            # 0 test (2 solo su desktop vero): parser, router, memoria, strumenti, backend LLM (SDK simulati), TTS, voce, sprite, UI offscreen
+python -m pytest            # 143 test (2 solo su desktop vero): parser, router, memoria, strumenti, backend LLM (SDK simulati), TTS, voce, sprite, UI offscreen
 set MONIKA_GUI_TESTS=1 & python -m pytest tests/test_tools.py   # + prova dal vivo di type_text (apre una finestrella di prova su Windows)
 python -m monika --check    # rapporto hardware + motore vocale consigliato
 ```
