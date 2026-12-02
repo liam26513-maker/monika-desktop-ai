@@ -1,0 +1,221 @@
+import json
+import time
+
+import pytest
+from PySide6.QtGui import QPixmap
+
+from monika.textproc import parse_reply
+from monika.ui import MonikaWindow, SpriteBank
+
+
+class Mem:
+    cleared = False
+
+    def clear(self):
+        self.cleared = True
+
+
+class Assist:
+    toolbox = None
+
+    def __init__(self, raw="[EXCITED] Fatto!"):
+        self.memory, self.raw, self.calls = Mem(), raw, []
+
+    def respond(self, text, mode, status=None):
+        self.calls.append((text, mode))
+        r = parse_reply(self.raw)
+        r.engine = "gemini"
+        return r
+
+
+class Speaker:
+    status = "edge-tts (test)"
+
+    def __init__(self):
+        self.spoken = []
+
+    def preload(self, on_done=None):
+        pass
+
+    def speak(self, t):
+        self.spoken.append(t)
+        return None
+
+
+def pump(app, seconds=0.0, until=None):
+    end = time.time() + max(seconds, 0.01)
+    while time.time() < end or (until and not until() and time.time() < end + 5):
+        app.processEvents()
+        if until and until():
+            break
+
+
+@pytest.fixture
+def win(qapp, cfg, tmp_path):
+    (tmp_path / "assets" / "sprites").mkdir(parents=True)
+    w = MonikaWindow(cfg, Assist(), Speaker(), tmp_path)
+    w.show()
+    yield w
+    w.player.stop()
+    w.tray.hide()
+    w.close()
+
+
+def test_greeting_and_placeholder_sprite_when_no_assets(win, qapp):
+    assert not win.sprite.icon().isNull()                               # painted placeholder, not a crash
+    pump(qapp, until=lambda: not win.type_timer.isActive() and win.bubble.isVisible())
+    assert "Giocatore" in win.text.toPlainText() and "[" not in win.text.toPlainText()
+
+
+def test_saved_position_is_kept_on_screen(win, qapp):
+    """Regression (seen on Windows with a changed display scale): an off-screen saved position hid her for good."""
+    from PySide6.QtGui import QGuiApplication
+    g = QGuiApplication.primaryScreen().availableGeometry()
+    win._place([g.left() + 50, g.top() + 20])                       # a sane position is respected
+    assert (win.x(), win.y()) == (g.left() + 50, g.top() + 20)
+    win._place([g.right() + 3000, g.bottom() + 3000])               # way off-screen -> default corner
+    assert g.contains(win.frameGeometry().topLeft()) and g.right() - win.x() < win.width() + 50
+    win._place([g.right() - 100, g.top() + 20])                     # partly off-screen -> pulled back inside
+    assert win.x() + win.width() <= g.right() + 1
+
+
+def test_window_is_frameless_translucent_on_top(win):
+    from PySide6.QtCore import Qt
+    f = win.windowFlags()
+    assert f & Qt.FramelessWindowHint and f & Qt.WindowStaysOnTopHint
+    assert win.testAttribute(Qt.WA_TranslucentBackground)
+
+
+def test_send_routes_mode_hides_tag_and_sets_expression(win, qapp):
+    win.pill.buttons["smart"].click()
+    win.input.setText("apri chrome")
+    win.send()
+    assert win.tag == "THINKING" and not win.input.isEnabled()
+    pump(qapp, until=lambda: win.input.isEnabled())
+    assert win.assistant.calls == [("apri chrome", "smart")]
+    assert win.tag == "EXCITED" and win.text.toPlainText() == "Fatto!"
+    assert win.speaker.spoken[-1] == "Fatto!"
+
+
+def test_mode_and_mute_persist_to_config(win, tmp_path):
+    win.pill.buttons["calm"].click()
+    win.toggle_mute()
+    saved = json.loads((tmp_path / "config.json").read_text())
+    assert saved["mode"] == "calm" and saved["muted"] is True and win.mute.text() == "🔇"
+    win.toggle_mute()
+    assert json.loads((tmp_path / "config.json").read_text())["muted"] is False
+
+
+def test_muted_never_calls_tts(win, qapp):
+    win.toggle_mute()
+    n = len(win.speaker.spoken)
+    win.say("[SMILE] ciao")
+    pump(qapp, until=lambda: not win.type_timer.isActive())
+    assert len(win.speaker.spoken) == n
+
+
+def test_errors_show_concerned_and_unblock_input(win, qapp):
+    def boom(*a, **k):
+        raise RuntimeError("niente rete")
+    win.assistant.respond = boom
+    win.input.setText("ciao"); win.send()
+    pump(qapp, until=lambda: win.input.isEnabled())
+    assert win.tag == "CONCERNED" and "niente rete" in win.text.toPlainText()
+
+
+def test_code_goes_to_clipboard_not_bubble(win, qapp):
+    from PySide6.QtWidgets import QApplication
+    win.say("[SERIOUS] Ecco:\n```python\nprint('ciao')\n```", speak=False)
+    pump(qapp, until=lambda: not win.type_timer.isActive())
+    assert QApplication.clipboard().text() == "print('ciao')" and "print(" not in win.text.toPlainText()
+
+
+def test_talking_animation_toggles_while_typing(win, qapp):
+    win.muted = True
+    win.say("[SMILE] " + "parole " * 30, speak=False)
+    seen = set()
+    end = time.time() + 1.0
+    while time.time() < end:
+        qapp.processEvents()
+        seen.add(win.mouth_open)
+    assert seen == {True, False}
+
+
+def test_sprite_fallback_chain(qapp, tmp_path):
+    from PIL import Image
+    Image.new("RGBA", (100, 200), (255, 0, 0, 255)).save(tmp_path / "SMILE.png")
+    bank = SpriteBank(tmp_path, 100)
+    assert bank.get("SERIOUS").height() == 100                           # missing -> SMILE
+    assert bank.get("garbage", talking=True).height() == 100
+    empty = SpriteBank(tmp_path / "nope", 100)
+    assert not empty.get("SMILE").isNull()                               # placeholder
+
+
+class FastSpeaker(Speaker):
+    def speak(self, t):
+        self.spoken.append(t)
+        return None
+
+
+def test_short_reply_is_typed_once_even_after_the_tts_timeout_fires(win, qapp):
+    """Regression: audio-ready typed the text, then the 2.5 s fallback timer re-typed it from scratch."""
+    starts = []
+    orig = win.type_timer.start
+    win.type_timer.start = lambda *a, **k: (starts.append(1), orig(*a, **k))[1]
+    win.speaker = FastSpeaker()
+    win.say("[SMILE] Ciao.")
+    pump(qapp, 3.2)
+    assert len(starts) == 1 and not win.type_timer.isActive() and win.text.toPlainText() == "Ciao."
+
+
+def test_shutdown_unblocks_a_worker_waiting_for_confirmation(win, qapp, monkeypatch):
+    import threading
+
+    from monika.ui import ConfirmBridge
+    monkeypatch.setattr(ConfirmBridge, "_show", lambda self, tool, summary, box: None)   # no real modal dialog in tests
+    win.confirm = ConfirmBridge(win)
+    out = []
+    t = threading.Thread(target=lambda: out.append(win.confirm.ask("write_file", "x")))
+    t.start()
+    pump(qapp, 0.3)
+    assert win.confirm.pending and t.is_alive()
+    win.shutdown()
+    t.join(3)
+    assert out == ["deny"] and not t.is_alive()
+
+
+def test_window_shrinks_to_small_screens(qapp, cfg, tmp_path, monkeypatch):
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QScreen
+    monkeypatch.setattr(QScreen, "availableGeometry", lambda self: QRect(0, 0, 1366, 600))
+    w = MonikaWindow(cfg, Assist(), Speaker(), tmp_path)
+    try:
+        assert w.height() <= 600 and w.sprite_h == 470
+    finally:
+        w.tray.hide()
+        w.close()
+
+
+def test_watch_is_off_by_default_and_glances_only_while_on(win, qapp):
+    class A(Assist):
+        def glance(self, mode):
+            self.calls.append(("glance", mode))
+            r = parse_reply("[SMILE] vedo un errore")
+            r.engine = "claude"
+            return r
+    win.assistant = A()
+    assert not win.eye.isChecked() and not win.watch_timer.isActive()
+    win.eye.setChecked(True)
+    assert win.watch_timer.isActive()
+    win._glance()
+    pump(qapp, until=lambda: not win._glancing)
+    pump(qapp, until=lambda: not win.type_timer.isActive())
+    assert win.assistant.calls == [("glance", "auto")] and "vedo un errore" in win.text.toPlainText()
+    win.eye.setChecked(False)
+    assert not win.watch_timer.isActive()
+
+
+def test_bar_keeps_room_to_type(win):
+    """Regression: adding the eye button squeezed the input to 76 px (placeholder cut off)."""
+    assert win.input.minimumWidth() >= 110          # offscreen fonts are wider than real ones: check the guarantee, not the pixels
+    assert all(win.bar.rect().contains(b.geometry()) for b in (win.input, win.pill, win.eye, win.mute))

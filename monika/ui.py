@@ -1,0 +1,569 @@
+"""Transparent always-on-top desktop-pet window (PySide6)."""
+from __future__ import annotations
+
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QPoint, QRect, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QPainter, QPixmap
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMenu,
+                               QMessageBox, QPushButton, QSystemTrayIcon, QTextBrowser, QToolButton, QVBoxLayout,
+                               QWidget)
+
+from . import autostart
+from .config import save_user_setting
+from .router import MODE_LABELS, MODES
+from .sprite_recipe import DEFAULT_EXPRESSION, normalize_tag
+from .textproc import Reply, parse_reply
+
+ACCENT = "#7fd6a8"      # Monika green
+PINK = "#f2a1c4"
+GREETING_OK = "[SMILE] Ciao, Giocatore! Eccomi, sono sul tuo desktop. Di cosa parliamo?"
+GREETING_NOKEY = ("[CONCERNED] Ehm... non riesco ancora a pensare: mi servono le chiavi API. Aprimi il file .env nella cartella "
+                  "del progetto e incolla GEMINI_API_KEY e/o ANTHROPIC_API_KEY, poi riavviami.")
+
+
+class SpriteBank:
+    """Expression -> pixmap with a safe fallback chain (tag -> SMILE -> any PNG -> painted placeholder)."""
+
+    def __init__(self, folder: Path, height: int):
+        self.folder, self.height, self._cache = Path(folder), height, {}
+
+    def _load(self, key: str) -> QPixmap | None:
+        if key in self._cache:
+            return self._cache[key]
+        pm = None
+        f = self.folder / f"{key}.png"
+        if f.exists():
+            raw = QPixmap(str(f))
+            if not raw.isNull():
+                pm = raw.scaledToHeight(self.height, Qt.SmoothTransformation)
+        self._cache[key] = pm
+        return pm
+
+    def get(self, tag: str, talking: bool = False) -> QPixmap:
+        tag = normalize_tag(tag)
+        for key in ([f"{tag}_talk"] if talking else []) + [tag, DEFAULT_EXPRESSION]:
+            pm = self._load(key)
+            if pm:
+                return pm
+        for f in sorted(self.folder.glob("*.png")) if self.folder.exists() else []:
+            if not f.name.startswith("_"):
+                pm = self._load(f.stem)
+                if pm:
+                    return pm
+        return self._placeholder()
+
+    def _placeholder(self) -> QPixmap:
+        pm = QPixmap(int(self.height * 0.74), self.height)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setBrush(QColor(60, 40, 70, 200))
+        p.setPen(QColor(PINK))
+        p.drawRoundedRect(pm.rect().adjusted(6, 6, -6, -6), 28, 28)
+        p.setFont(QFont("Segoe UI", 11))
+        p.drawText(pm.rect().adjusted(20, 20, -20, -20), Qt.AlignCenter | Qt.TextWordWrap,
+                   "Sprite non trovati.\n\nEsegui:\npython scripts/download_sprites.py")
+        p.end()
+        return pm
+
+
+class ModePill(QFrame):
+    """Auto | Tranquilla | Intelligente"""
+    changed = Signal(str)
+    TIPS = {"auto": "Auto: scelgo io se bastano due chiacchiere (Gemini) o serve ragionare (Claude).",
+            "calm": "Tranquilla: solo Gemini (gratis), per compagnia e risposte rapide.",
+            "smart": "Intelligente: solo Claude, per codice, ragionamento, schermo e controllo del PC."}
+
+    def __init__(self, mode: str):
+        super().__init__()
+        self.setObjectName("pill")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(2, 2, 2, 2)
+        lay.setSpacing(0)
+        self.group = QButtonGroup(self)
+        self.buttons: dict[str, QPushButton] = {}
+        for m in MODES:
+            b = QPushButton(MODE_LABELS[m])
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(self.TIPS[m])
+            b.setObjectName("pillbtn")
+            self.group.addButton(b)
+            lay.addWidget(b)
+            self.buttons[m] = b
+            b.clicked.connect(lambda _=False, mm=m: self.changed.emit(mm))
+        self.set_mode(mode if mode in MODES else "auto")
+
+    def set_mode(self, m: str) -> None:
+        self.buttons[m].setChecked(True)
+
+    def mode(self) -> str:
+        return next(m for m, b in self.buttons.items() if b.isChecked())
+
+
+class ConfirmBridge(QObject):
+    """Lets the worker thread ask the user (modal box on the GUI thread) and block for the answer."""
+    _ask = Signal(str, str, object)
+
+    def __init__(self, parent_widget: QWidget):
+        super().__init__(parent_widget)
+        self.parent_widget = parent_widget
+        self._ask.connect(self._show)
+        self.pending: list[dict] = []
+
+    def ask(self, tool: str, summary: str) -> str:
+        box = {"event": threading.Event(), "result": "deny"}
+        self.pending.append(box)
+        self._ask.emit(tool, summary, box)
+        box["event"].wait(300)
+        self.pending.remove(box)
+        return box["result"]
+
+    def cancel_all(self) -> None:
+        for b in list(self.pending):
+            b["event"].set()   # result stays "deny"
+
+    def _show(self, tool: str, summary: str, box) -> None:
+        m = QMessageBox(self.parent_widget)
+        m.setIcon(QMessageBox.Question)
+        m.setWindowTitle("Monika chiede il permesso")
+        m.setText("Posso farlo?")
+        m.setInformativeText(summary[:900])
+        once = m.addButton("Consenti", QMessageBox.AcceptRole)
+        always = m.addButton("Consenti sempre (questa sessione)", QMessageBox.YesRole)
+        m.addButton("Nega", QMessageBox.RejectRole)
+        m.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+        m.exec()
+        c = m.clickedButton()
+        box["result"] = "once" if c is once else "always" if c is always else "deny"
+        box["event"].set()
+
+
+class _Restart(QObject):
+    go = Signal()
+
+
+class ChatWorker(QThread):
+    done = Signal(object)
+    failed = Signal(str)
+    status = Signal(str)
+
+    def __init__(self, assistant, text: str, mode: str):
+        super().__init__()
+        self.assistant, self.text, self.mode = assistant, text, mode
+
+    def run(self) -> None:
+        try:
+            self.done.emit(self.assistant.respond(self.text, self.mode, status=self.status.emit))
+        except Exception as e:  # noqa: BLE001
+            self.failed.emit(str(e))
+
+
+class GlanceWorker(QThread):
+    done = Signal(object)
+
+    def __init__(self, assistant, mode: str):
+        super().__init__()
+        self.assistant, self.mode = assistant, mode
+
+    def run(self) -> None:
+        try:
+            self.done.emit(self.assistant.glance(self.mode))
+        except Exception:  # noqa: BLE001 - a failed glance (quota, network) must stay silent, not nag
+            self.done.emit(None)
+
+
+class SpeechWorker(QThread):
+    ready = Signal(int, object)   # token, path|None
+
+    def __init__(self, speaker, text: str, token: int):
+        super().__init__()
+        self.speaker, self.text, self.token = speaker, text, token
+
+    def run(self) -> None:
+        self.ready.emit(self.token, self.speaker.speak(self.text))
+
+
+STYLE = f"""
+#bubble {{ background: rgba(24,20,34,228); border: 1px solid rgba(255,255,255,46); border-radius: 14px; }}
+#name {{ color: {PINK}; font: 600 9pt 'Segoe UI'; }}
+#text {{ background: transparent; border: none; color: #f6f0fa; font: 11pt 'Segoe UI'; }}
+#status {{ color: rgba(246,240,250,150); font: italic 8pt 'Segoe UI'; }}
+#bar {{ background: rgba(24,20,34,215); border: 1px solid rgba(255,255,255,40); border-radius: 16px; }}
+QLineEdit {{ background: rgba(255,255,255,14); border: none; border-radius: 11px; padding: 5px 10px;
+            color: #f6f0fa; font: 10pt 'Segoe UI'; selection-background-color: {ACCENT}; }}
+#pill {{ background: rgba(255,255,255,16); border-radius: 12px; }}
+#pillbtn {{ background: transparent; color: rgba(246,240,250,170); border: none; border-radius: 10px;
+           padding: 3px 8px; font: 8pt 'Segoe UI'; }}
+#pillbtn:checked {{ background: {ACCENT}; color: #14301f; font-weight: 600; }}
+#pillbtn:hover:!checked {{ color: white; }}
+QToolButton {{ background: transparent; color: #f6f0fa; border: none; font: 12pt 'Segoe UI Emoji'; padding: 2px 4px; }}
+QToolButton:hover {{ background: rgba(255,255,255,24); border-radius: 8px; }}
+"""
+
+
+class MonikaWindow(QWidget):
+    def __init__(self, cfg: dict, assistant, speaker, root: Path, has_keys: bool = True):
+        super().__init__()
+        self.cfg, self.assistant, self.speaker, self.root = cfg, assistant, speaker, root
+        ui = cfg["ui"]
+        avail_h = QGuiApplication.primaryScreen().availableGeometry().height()
+        self.sprite_h = min(ui["sprite_height"], max(260, avail_h - 130))   # small laptop screens: shrink to fit
+        self.sprites = SpriteBank(root / "assets" / "sprites", self.sprite_h)
+        self.tag, self.mouth_open, self.busy, self.muted = DEFAULT_EXPRESSION, False, False, bool(cfg.get("muted"))
+        self._token, self._typed_token, self._drag = 0, -1, None
+        self._workers: list[QThread] = []
+        self._full, self._shown, self._t0 = "", 0, 0.0
+
+        flags = Qt.FramelessWindowHint | Qt.Tool
+        if ui.get("always_on_top", True):
+            flags |= Qt.WindowStaysOnTopHint
+        self.setWindowFlags(flags)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setStyleSheet(STYLE)
+        self.setWindowTitle("Monika")
+
+        # --- widgets
+        self.sprite = QToolButton()   # a button gives us free, flat, click-through-able pixmap display
+        self.sprite.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.sprite.setStyleSheet("background: transparent;")
+        self.name = self._label("Monika", "name")
+        self.text = QTextBrowser()
+        self.text.setObjectName("text")
+        self.text.setOpenExternalLinks(False)
+        self.text.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.text.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.status = self._label("", "status")
+        self.status.hide()
+        self.bubble = QFrame()
+        self.bubble.setObjectName("bubble")
+        bl = QVBoxLayout(self.bubble)
+        bl.setContentsMargins(12, 8, 12, 8)
+        bl.setSpacing(2)
+        for w in (self.name, self.text, self.status):
+            bl.addWidget(w)
+        self.bubble.setFixedWidth(ui["bubble_width"])
+        self.bubble.hide()
+
+        self.input = QLineEdit()
+        self.input.setPlaceholderText("Parla con me…")
+        self.input.setMinimumWidth(110)
+        self.input.returnPressed.connect(self.send)
+        self.pill = ModePill(cfg.get("mode", "auto"))
+        self.pill.changed.connect(self._mode_changed)
+        self.mute = QToolButton()
+        self.mute.setCursor(Qt.PointingHandCursor)
+        self.mute.clicked.connect(self.toggle_mute)
+        self.eye = QToolButton()          # "Sguardo": off at every start, on only by explicit choice (privacy)
+        self.eye.setCheckable(True)
+        self.eye.setCursor(Qt.PointingHandCursor)
+        self.eye.setText("👁")
+        self.eye.setToolTip("Sguardo: Monika tiene d'occhio lo schermo (spento)")
+        self.eye.toggled.connect(self.toggle_watch)
+        self.watch_timer = QTimer(self, interval=int(cfg.get("watch", {}).get("interval_s", 45)) * 1000,
+                                  timeout=self._glance)
+        self._glancing = False
+        self.bar = QFrame()
+        self.bar.setObjectName("bar")
+        hb = QHBoxLayout(self.bar)
+        hb.setContentsMargins(8, 5, 8, 5)
+        hb.setSpacing(6)
+        hb.addWidget(self.input, 1)
+        hb.addWidget(self.pill)
+        hb.addWidget(self.eye)
+        hb.addWidget(self.mute)
+        self.bar.setFixedWidth(ui["bubble_width"])
+
+        # sprite on top; bubble + bar overlap its lower body (DDLC textbox style)
+        sp_w = self.sprites.get("SMILE").width()
+        self.setFixedWidth(max(sp_w, ui["bubble_width"]) + 16)
+        grid = QGridLayout(self)
+        grid.setContentsMargins(8, 8, 8, 8)
+        grid.addWidget(self.sprite, 0, 0, Qt.AlignTop | Qt.AlignHCenter)
+        bottom = QVBoxLayout()
+        bottom.setSpacing(6)
+        bottom.addStretch(1)
+        bottom.addWidget(self.bubble, 0, Qt.AlignHCenter)
+        bottom.addWidget(self.bar, 0, Qt.AlignHCenter)
+        grid.addLayout(bottom, 0, 0)
+        self.setFixedHeight(self.sprite_h + 8 + 8 + 46)
+
+        # --- audio, timers, tray, confirm
+        self.player = QMediaPlayer(self)
+        self.audio = QAudioOutput(self)
+        self.player.setAudioOutput(self.audio)
+        self.player.playbackStateChanged.connect(lambda _s: self._tick_mouth())
+        self.type_timer = QTimer(self, interval=20, timeout=self._type_step)
+        self.mouth_timer = QTimer(self, interval=150, timeout=self._tick_mouth)
+        self.mouth_timer.start()
+        self.confirm = ConfirmBridge(self)
+        self._restart = _Restart(self)
+        self._restart.go.connect(self.restart)
+        if assistant.toolbox is not None:
+            assistant.toolbox.confirm = self.confirm.ask
+            assistant.toolbox.restart_cb = self._restart.go.emit
+        self._build_tray()
+        self._apply_mute_icon()
+        self._set_sprite()
+        self._place(ui.get("position"))
+        self.speaker.preload(on_done=lambda s: None)
+        self.say(GREETING_OK if has_keys else GREETING_NOKEY, speak=has_keys)
+
+    # ---- helpers ---------------------------------------------------------------------------------
+    @staticmethod
+    def _label(text: str, name: str):
+        from PySide6.QtWidgets import QLabel
+        lb = QLabel(text)
+        lb.setObjectName(name)
+        lb.setWordWrap(True)
+        return lb
+
+    def _place(self, pos) -> None:
+        if pos and len(pos) == 2:
+            # A saved position can point off-screen (monitor unplugged, display scale changed): she has no
+            # taskbar button, so she would be lost. Keep her on a screen, else use the default corner.
+            x, y = int(pos[0]), int(pos[1])
+            for s in QGuiApplication.screens():
+                g = s.availableGeometry()
+                if g.intersects(QRect(x, y, self.width(), self.height())):
+                    self.move(max(g.left(), min(x, g.right() - self.width())),
+                              max(g.top(), min(y, g.bottom() - self.height())))
+                    return
+        scr = QGuiApplication.primaryScreen().availableGeometry()
+        self.move(scr.right() - self.width() - 24, scr.bottom() - self.height() - 8)
+
+    def _build_tray(self) -> None:
+        self.tray = QSystemTrayIcon(QIcon(self.sprites.get("SMILE").scaledToHeight(64, Qt.SmoothTransformation)), self)
+        menu = QMenu()
+        menu.addAction("Mostra / nascondi", self._toggle_visible)
+        menu.addAction("Esci", QApplication.instance().quit)
+        self.tray.setContextMenu(menu)
+        self.tray.activated.connect(lambda r: self._toggle_visible() if r == QSystemTrayIcon.Trigger else None)
+        self.tray.setToolTip("Monika")
+        self.tray.show()
+
+    def _toggle_visible(self) -> None:
+        self.setVisible(not self.isVisible())
+        if self.isVisible():
+            self.raise_()
+
+    # ---- sprite & mouth --------------------------------------------------------------------------
+    def _set_sprite(self) -> None:
+        pm = self.sprites.get(self.tag, self.mouth_open)
+        self.sprite.setIcon(QIcon(pm))
+        self.sprite.setIconSize(pm.size())
+        self.sprite.setFixedSize(pm.size())
+
+    def set_expression(self, tag: str) -> None:
+        self.tag = normalize_tag(tag)
+        self._set_sprite()
+
+    def _speaking(self) -> bool:
+        return self.type_timer.isActive() or self.player.playbackState() == QMediaPlayer.PlayingState
+
+    def _tick_mouth(self) -> None:
+        want = (not self.mouth_open) if self._speaking() else False
+        if want != self.mouth_open:
+            self.mouth_open = want
+            self._set_sprite()
+
+    # ---- text ------------------------------------------------------------------------------------
+    def say(self, raw: str, speak: bool = True) -> None:
+        self.show_reply(parse_reply(raw), speak=speak)
+
+    def show_reply(self, reply: Reply, speak: bool = True) -> None:
+        self.set_expression(reply.tag)
+        if reply.code_blocks:
+            QApplication.clipboard().setText(max((c for _l, c in reply.code_blocks), key=len))
+        self._token += 1
+        token = self._token
+        self.player.stop()
+        text = reply.text or "…"
+        if speak and not self.muted:
+            w = SpeechWorker(self.speaker, reply.raw or reply.text, token)
+            w.ready.connect(lambda t, p, txt=text: self._speech_ready(t, p, txt))
+            self._keep(w)
+            w.start()
+            QTimer.singleShot(2500, lambda t=token, txt=text: self._start_typing(t, txt))   # don't wait forever on slow TTS
+        else:
+            self._start_typing(token, text)
+
+    def _speech_ready(self, token: int, path, text: str) -> None:
+        if token != self._token:
+            return
+        if path:
+            self.player.setSource(QUrl.fromLocalFile(str(path)))
+            self.audio.setVolume(1.0)
+            self.player.play()
+        self._start_typing(token, text)
+
+    def _start_typing(self, token: int, text: str) -> None:
+        if token != self._token or token == self._typed_token:   # stale reply, or already typed (audio + 2.5 s timeout race)
+            return
+        self._typed_token = token
+        self._full, self._shown, self._t0 = text, 0, time.monotonic()
+        self.status.hide()
+        self.bubble.show()
+        self.text.setPlainText("")
+        self.type_timer.start()
+
+    def _type_step(self) -> None:
+        n = min(len(self._full), int((time.monotonic() - self._t0) * self.cfg["ui"]["typewriter_cps"]))
+        if n != self._shown:
+            self._shown = n
+            self.text.setPlainText(self._full[:n])
+            self._fit()
+        if n >= len(self._full):
+            self.type_timer.stop()
+            self.set_busy(False)
+
+    def _fit(self) -> None:
+        h = int(self.text.document().size().height()) + 6
+        self.text.setFixedHeight(max(24, min(h, 170)))
+        self.text.verticalScrollBar().setValue(self.text.verticalScrollBar().maximum())
+
+    # ---- chat ------------------------------------------------------------------------------------
+    def set_busy(self, busy: bool) -> None:
+        self.busy = busy
+        self.input.setEnabled(not busy)
+        if not busy:
+            self.input.setFocus()
+
+    def send(self) -> None:
+        text = self.input.text().strip()
+        if not text or self.busy:
+            return
+        self.input.clear()
+        self.set_busy(True)
+        self.set_expression("THINKING")
+        self.player.stop()
+        self._token += 1
+        self.type_timer.stop()
+        self.text.setPlainText("…")
+        self.status.setText("")
+        self.bubble.show()
+        w = ChatWorker(self.assistant, text, self.pill.mode())
+        w.done.connect(self._on_reply)
+        w.failed.connect(self._on_error)
+        w.status.connect(lambda s: (self.status.setText(f"⚙ {s}"), self.status.show()))
+        self._keep(w)
+        w.start()
+
+    def _on_reply(self, reply: Reply) -> None:
+        self.status.hide()
+        self.input.setToolTip(f"Ultima risposta: {reply.engine}" + (f" · {reply.notice}" if reply.notice else ""))
+        self.show_reply(reply)
+
+    def _on_error(self, msg: str) -> None:
+        self.status.hide()
+        self.set_expression("CONCERNED")
+        self.text.setPlainText(f"Ahi, qualcosa non ha funzionato: {msg[:300]}")
+        self._fit()
+        self.set_busy(False)
+
+    def _keep(self, w: QThread) -> None:
+        self._workers = [x for x in self._workers if x.isRunning()] + [w]
+
+    # ---- controls --------------------------------------------------------------------------------
+    def _mode_changed(self, m: str) -> None:
+        self.cfg["mode"] = m
+        save_user_setting(["mode"], m, self.root)
+
+    def toggle_watch(self, on: bool) -> None:
+        self.eye.setToolTip("Sguardo: Monika tiene d'occhio lo schermo (ACCESO)" if on
+                            else "Sguardo: Monika tiene d'occhio lo schermo (spento)")
+        self.eye.setStyleSheet("background: rgba(231,111,167,150); border-radius: 8px;" if on else "")
+        if on:
+            self.watch_timer.start()
+            self.say("[SMILE] Ok, do un'occhiata allo schermo ogni tanto e ti dico qualcosa solo se serve. "
+                     "Spegni l'occhio quando vuoi.", speak=False)
+        else:
+            self.watch_timer.stop()
+
+    def _glance(self) -> None:
+        if self.busy or self._glancing or not self.isVisible():
+            return
+        self._glancing = True
+        w = GlanceWorker(self.assistant, self.pill.mode())
+        w.done.connect(self._on_glance)
+        self._keep(w)
+        w.start()
+
+    def _on_glance(self, reply) -> None:
+        self._glancing = False
+        if reply is not None and self.eye.isChecked() and not self.busy:
+            self.show_reply(reply)
+
+    def toggle_mute(self) -> None:
+        self.muted = not self.muted
+        if self.muted:
+            self.player.stop()
+        save_user_setting(["muted"], self.muted, self.root)
+        self._apply_mute_icon()
+
+    def _apply_mute_icon(self) -> None:
+        self.mute.setText("🔇" if self.muted else "🔊")
+        self.mute.setToolTip("Riattiva la voce" if self.muted else "Silenzia la voce")
+
+    def shutdown(self) -> None:
+        """Called on app quit: don't leave worker threads blocked on a confirmation or the network."""
+        self.confirm.cancel_all()
+        self.player.stop()
+        for w in self._workers:
+            if w.isRunning() and not w.wait(3000):
+                w.terminate()   # process is exiting anyway
+
+    def restart(self) -> None:
+        subprocess.Popen([sys.executable, "-m", "monika"], cwd=str(self.root))   # noqa: S603
+        QApplication.instance().quit()
+
+    # ---- window behaviour ------------------------------------------------------------------------
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.LeftButton:
+            self.activateWindow()   # frameless tool windows don't always take keyboard focus on click
+            self._drag = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            if self.type_timer.isActive():   # click on the bubble finishes the typewriter
+                self._shown = len(self._full)
+                self.text.setPlainText(self._full)
+                self._fit()
+        e.accept()
+
+    def mouseMoveEvent(self, e) -> None:
+        if self._drag is not None and e.buttons() & Qt.LeftButton:
+            self.move(e.globalPosition().toPoint() - self._drag)
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self._drag is not None:
+            self._drag = None
+            save_user_setting(["ui", "position"], [self.x(), self.y()], self.root)
+
+    def contextMenuEvent(self, e) -> None:
+        m = QMenu(self)
+        m.addAction(f"Voce: {self.speaker.status}").setEnabled(False)
+        top = QAction("Sempre in primo piano", m, checkable=True, checked=bool(self.windowFlags() & Qt.WindowStaysOnTopHint))
+        top.toggled.connect(self._set_on_top)
+        m.addAction(top)
+        if autostart.supported():
+            auto = QAction("Avvia con Windows", m, checkable=True, checked=autostart.is_enabled())
+            auto.toggled.connect(lambda on: autostart.set_enabled(on, self.root))
+            m.addAction(auto)
+        m.addAction("Dimentica tutto (azzera memoria)", self._forget)
+        m.addSeparator()
+        m.addAction("Esci", QApplication.instance().quit)
+        m.exec(e.globalPos())
+
+    def _set_on_top(self, on: bool) -> None:
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, on)
+        self.show()
+        save_user_setting(["ui", "always_on_top"], on, self.root)
+
+    def _forget(self) -> None:
+        if QMessageBox.question(self, "Memoria", "Vuoi davvero che dimentichi tutto di te?") == QMessageBox.Yes:
+            self.assistant.memory.clear()
+            self.say("[SAD] Fatto... ho dimenticato tutto. Ricominciamo da capo, ti va?")

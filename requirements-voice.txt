@@ -1,0 +1,4 @@
+# Cloning locale (opzionale). Richiede GPU NVIDIA. Installare DOPO aver installato torch con CUDA (vedi install.ps1 -Voice).
+# Scegli UNO dei due motori:
+chatterbox-tts        # Chatterbox Multilingual: consigliato con >= 6 GB di VRAM
+# coqui-tts           # XTTS-v2 (licenza CPML, solo uso non commerciale): per GPU da 4-6 GB. Poi: tts.xtts_license_accepted=true

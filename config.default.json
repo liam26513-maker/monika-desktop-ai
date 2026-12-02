@@ -1,0 +1,29 @@
+{
+  "mode": "auto",
+  "muted": false,
+  "gemini": {
+    "models": ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite"],
+    "classifier_model": "gemini-3.5-flash-lite",
+    "max_output_tokens": 700,
+    "temperature": 0.9
+  },
+  "claude": {
+    "model": "claude-sonnet-5-5",
+    "max_tokens": 2500,
+    "max_tool_steps": 14,
+    "backend": "auto",
+    "cli_model": null
+  },
+  "tts": {
+    "engine": "auto",
+    "edge_voice": "it-IT-IsabellaNeural",
+    "edge_rate": "+0%",
+    "language_id": "it",
+    "ref_wav": "assets/voice/monika_ref.wav",
+    "max_chars": 420
+  },
+  "memory": {"path": "data/memory.json", "history_turns": 24, "max_facts": 80},
+  "ui": {"sprite_height": 520, "bubble_width": 450, "typewriter_cps": 45, "always_on_top": true, "position": null},
+  "tools": {"confirm_dangerous": true},
+  "watch": {"interval_s": 45, "min_change": 6}
+}

@@ -1,0 +1,78 @@
+"""Text handling shared by UI, TTS and the assistant: reply parsing, speech cleaning, code extraction."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from .sprite_recipe import normalize_tag
+
+_TAG_RE = re.compile(r"\[([A-Za-z_ ]{3,20})\]")
+_LEADING_TAG_RE = re.compile(r"^\s*\[([A-Za-z_ ]{3,20})\]\s*")
+_REMEMBER_RE = re.compile(r"\[\[\s*REMEMBER\s*:\s*(.+?)\s*\]\]", re.S | re.I)
+_CODE_BLOCK_RE = re.compile(r"```([\w+#-]*)\n?(.*?)```", re.S)
+_INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+_WIN_PATH_RE = re.compile(r"[A-Za-z]:\\[^\s\"'<>|]{12,}")
+_UNIX_PATH_RE = re.compile(r"(?<![\w:/])/(?:[\w.\-]+/){2,}[\w.\-]*")
+_URL_RE = re.compile(r"https?://\S+")
+_EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]")
+
+
+@dataclass
+class Reply:
+    tag: str = "SMILE"
+    text: str = ""                 # prose shown in the bubble (no tags, code replaced by a note)
+    raw: str = ""                  # full model text without tag/directives (code included)
+    memories: list[str] = field(default_factory=list)
+    code_blocks: list[tuple[str, str]] = field(default_factory=list)  # (language, code)
+    engine: str = ""
+    notice: str = ""
+
+
+def parse_reply(raw: str) -> Reply:
+    """Split a model answer into expression tag, hidden memory directives, prose and code."""
+    raw = raw or ""
+    memories = [m.strip() for m in _REMEMBER_RE.findall(raw)]
+    body = _REMEMBER_RE.sub("", raw)
+    m = _LEADING_TAG_RE.match(body)
+    tag = normalize_tag(m.group(1)) if m else "SMILE"
+    if m:
+        body = body[m.end():]
+    # the user must never see tags, even when a model repeats one mid-sentence
+    known = _known_tag_keys()
+    body = _TAG_RE.sub(lambda mm: "" if mm.group(1).strip().upper().replace(" ", "_") in known else mm.group(0), body)
+    body = body.strip()
+    blocks = [(lang, code.strip("\n")) for lang, code in _CODE_BLOCK_RE.findall(body)]
+    shown = _CODE_BLOCK_RE.sub(lambda mm: _code_note(mm.group(2)), body)
+    shown = re.sub(r"\n{3,}", "\n\n", shown).strip()
+    return Reply(tag=tag, text=shown, raw=body, memories=memories, code_blocks=blocks)
+
+
+def _known_tag_keys() -> set[str]:
+    from .sprite_recipe import ALIASES, EXPRESSIONS
+    return set(ALIASES) | set(EXPRESSIONS)
+
+
+def _code_note(code: str) -> str:
+    n = len([l for l in code.strip("\n").splitlines()])
+    return f"⟨codice di {n} righe: l'ho copiato negli appunti⟩"
+
+
+def clean_for_speech(text: str, max_chars: int = 420) -> str:
+    """Make a reply speakable: no tags, code, long paths, URLs or markdown; capped at a sentence end."""
+    t = _REMEMBER_RE.sub("", text or "")
+    t = _CODE_BLOCK_RE.sub(" ", t)
+    t = _INLINE_CODE_RE.sub(r"\1", t)
+    t = _TAG_RE.sub(" ", t)
+    t = _URL_RE.sub(" un link ", t)
+    t = _WIN_PATH_RE.sub(" un percorso ", t)
+    t = _UNIX_PATH_RE.sub(" un percorso ", t)
+    t = re.sub(r"⟨[^⟩]*⟩", " ", t)
+    t = re.sub(r"[*_#>~|]+", " ", t)
+    t = re.sub(r"^\s*[-•]\s+", "", t, flags=re.M)
+    t = _EMOJI_RE.sub(" ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    if len(t) > max_chars:
+        cut = t[:max_chars]
+        end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "), cut.rfind("… "))
+        t = cut[: end + 1] if end > max_chars * 0.4 else cut.rsplit(" ", 1)[0] + "…"
+    return t

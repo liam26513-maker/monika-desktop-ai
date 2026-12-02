@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+config.json
+data/
+assets/sprites/
+assets/voice/*.wav
+assets/voice/*.mp3
+assets/voice/*.flac
+!assets/voice/README.md
+*.zip
+.pytest_cache/
