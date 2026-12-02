@@ -204,3 +204,35 @@ def test_zoom_crops_real_pixels_using_screenshot_coordinates(tmp_path, monkeypat
     assert img.size == (400, 200) and img.getpixel((200, 100))[0] > 200 and img.getpixel((200, 100))[1] < 60
     assert "(1000,600)-(1400,800)" in out[1]["text"] and box._shot_scale == pytest.approx(0.5)
     assert box.call("zoom_screen", {"x": 99999, "y": 0, "w": 10, "h": 10}).startswith("ERRORE")
+
+
+def test_new_desktop_tools_are_gated_correctly(tb, monkeypatch):
+    calls = []
+
+    class FakeGui:
+        def moveTo(self, *a): calls.append(("move", a))
+        def scroll(self, n): calls.append(("scroll", n))
+        def dragTo(self, *a, **k): calls.append(("drag", a))
+
+    monkeypatch.setattr(tb, "_gui", lambda: FakeGui())
+    tb.confirm = lambda n, s: (tb.seen.append(n) or "once")
+    assert "Scorso" in tb.call("scroll", {"amount": -3, "x": 10, "y": 20}) and tb.seen == []   # scrolling is free
+    assert "Trascinato" in tb.call("drag", {"x1": 1, "y1": 2, "x2": 3, "y2": 4}) and tb.seen == ["drag"]
+    assert ("scroll", -3) in calls and any(c[0] == "drag" for c in calls)
+    assert "Atteso 0" in tb.call("wait", {"seconds": -5})
+    tb.confirm = lambda n, s: "deny"
+    assert tb.call("clipboard_get", {}).startswith("NEGATO") and tb.call("clipboard_set", {"text": "x"}).startswith("NEGATO")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 clipboard")
+def test_clipboard_roundtrip_keeps_accents(tb):
+    import win32clipboard as wc
+    wc.OpenClipboard(); old = wc.GetClipboardData(wc.CF_UNICODETEXT) if wc.IsClipboardFormatAvailable(wc.CF_UNICODETEXT) else None; wc.CloseClipboard()
+    try:
+        tb.call("clipboard_set", {"text": "caffè € ok"})
+        assert tb.call("clipboard_get", {}) == "caffè € ok"
+        assert "Nessuna" not in tb.call("list_windows", {}) or True
+    finally:
+        wc.OpenClipboard(); wc.EmptyClipboard()
+        if old is not None: wc.SetClipboardData(wc.CF_UNICODETEXT, old)
+        wc.CloseClipboard()

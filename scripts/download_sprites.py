@@ -93,11 +93,11 @@ def compose(stack: list[str]) -> Image.Image:
     return canvas
 
 
-def assemble() -> dict:
+def assemble(outfit: str = R.DEFAULT_OUTFIT, hair: str = R.DEFAULT_HAIR) -> dict:
     frames: dict[str, Image.Image] = {}
     for name in R.EXPRESSIONS:
         for talking in (False, True):
-            frames[f"{name}{'_talk' if talking else ''}"] = compose(R.layer_stack(name, talking=talking))
+            frames[f"{name}{'_talk' if talking else ''}"] = compose(R.layer_stack(name, talking=talking, outfit=outfit, hair=hair))
     # one shared crop so the head never jumps between expressions
     box = None
     for im in frames.values():
@@ -107,6 +107,7 @@ def assemble() -> dict:
     for key, im in frames.items():
         im.crop(box).save(OUT / f"{key}.png", optimize=True)
     meta = {"crop": box, "size": [box[2] - box[0], box[3] - box[1]], "expressions": list(R.EXPRESSIONS),
+            "outfit": outfit, "hair": hair,
             "source": f"https://github.com/{R.REPO}/tree/{R.COMMIT}"}
     (OUT / "manifest.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return meta
@@ -132,8 +133,21 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--offline", action="store_true", help="skip downloading, use cached layers")
     ap.add_argument("--sheet", action="store_true", help="write assets/sprites/_contact_sheet.png")
+    ap.add_argument("--outfit", default=None, choices=R.OUTFITS, help="clothes (default: ui.outfit in config, else 'def')")
+    ap.add_argument("--hair", default=None, choices=R.HAIRS, help="hair style (default: ui.hair in config, else 'def')")
+    ap.add_argument("--list", action="store_true", help="print the available outfits and hair styles")
     a = ap.parse_args(argv)
-    paths = R.all_layer_paths()
+    if a.list:
+        print("outfit:", ", ".join(R.OUTFITS))
+        print("hair:  ", ", ".join(R.HAIRS))
+        return 0
+    from monika.config import load_config
+    ui = load_config().get("ui", {})
+    outfit, hair = a.outfit or ui.get("outfit", R.DEFAULT_OUTFIT), a.hair or ui.get("hair", R.DEFAULT_HAIR)
+    if outfit not in R.OUTFITS or hair not in R.HAIRS:
+        print(f"Unknown outfit/hair: {outfit}/{hair}. Use --list.", file=sys.stderr)
+        return 1
+    paths = R.all_layer_paths(outfit, hair)
     if not a.offline:
         print(f"Downloading {len(paths)} layers from {R.REPO}@{R.COMMIT[:7]} ...")
         failed = download(paths)
@@ -145,8 +159,8 @@ def main(argv=None) -> int:
     if missing:
         print(f"Missing cached layers (run without --offline): {missing[:3]}...", file=sys.stderr)
         return 1
-    meta = assemble()
-    print(f"OK: {len(R.EXPRESSIONS)} expressions (+talk frames) -> {OUT}  size={meta['size']}")
+    meta = assemble(outfit, hair)
+    print(f"OK [{outfit}/{hair}]: {len(R.EXPRESSIONS)} expressions (+talk frames) -> {OUT}  size={meta['size']}")
     if a.sheet:
         print("Contact sheet:", contact_sheet())
     return 0

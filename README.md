@@ -104,6 +104,8 @@ ritaglio comune così la testa non "salta". Ricetta: `monika/sprite_recipe.py` (
 Tag supportati: `SMILE TEASING SERIOUS CONCERNED EXCITED THINKING` + `SURPRISED SHY SAD LAUGH` (e sinonimi).
 Un tag sconosciuto o mancante → `SMILE`; senza sprite → segnaposto disegnato, mai un crash. `--sheet` crea un foglio di controllo.
 
+**Vestiti e capelli:** `python scripts/download_sprites.py --list` mostra le scelte (vestiti: `def` divisa, `blackdress`, `blackpinkdress`, `nou_shirt`, `santa`; capelli: `def`, `down`, `downtiedstrand`, `braided`). Cambia con `--outfit blackdress --hair down`, oppure scrivi `ui.outfit` / `ui.hair` in `config.json`. Sono tutti in posa seduta, a mezzo busto: nel mod MAS non esistono sprite a figura intera.
+
 > Gli sprite sono materiale della community di DDLC/MAS (Team Salvato). Vengono scaricati sul **tuo** PC per uso personale e
 > non fanno parte del progetto: non ridistribuirli e non farne uso commerciale (<http://teamsalvato.com/ip-guidelines/>).
 
@@ -129,7 +131,7 @@ Per un Claude più potente/economico cambia `claude.model`. Mode, muto e posizio
 
 ```bash
 pip install -r requirements.txt pytest
-python -m pytest            # 125 test (2 solo su desktop vero): parser, router, memoria, strumenti, backend LLM (SDK simulati), TTS, voce, sprite, UI offscreen
+python -m pytest            # 128 test (2 solo su desktop vero): parser, router, memoria, strumenti, backend LLM (SDK simulati), TTS, voce, sprite, UI offscreen
 set MONIKA_GUI_TESTS=1 & python -m pytest tests/test_tools.py   # + prova dal vivo di type_text (apre una finestrella di prova su Windows)
 python -m monika --check    # rapporto hardware + motore vocale consigliato
 ```

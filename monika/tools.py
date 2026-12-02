@@ -20,7 +20,8 @@ _BLOCKED_CMD = re.compile(
     r"(rm\s+-\w*r\w*f?\w*\s+(/|~|\*)(\s|$)|mkfs|:\(\)\s*\{|format\s+[a-z]:|del\s+/[sq].*[a-z]:\\|"
     r"remove-item\b(?=.*-recurse)(?=.*\s[a-z]:\\?(\s|$))|\bshutdown\b|reg\s+delete|diskpart|cipher\s+/w)", re.I)
 _UNSAFE_TARGET = re.compile(r'[&|<>^%"`\r\n]')
-DANGEROUS = {"restart_app", "write_file", "move_path", "delete_path", "run_command", "type_text", "press_keys", "click"}
+DANGEROUS = {"restart_app", "write_file", "move_path", "delete_path", "run_command", "type_text", "press_keys", "click", "drag",
+             "clipboard_get", "clipboard_set"}
 
 Confirm = Callable[[str, str], "str | bool"]   # (tool, human summary) -> "once" | "always" | "deny" | bool
 
@@ -55,6 +56,16 @@ SPECS = [
     _tool("click", "Clic del mouse. x,y sono coordinate nell'ULTIMO screenshot ricevuto. Chiede conferma.",
           {"x": _I, "y": _I, "button": {"type": "string", "enum": ["left", "right"]}, "double": {"type": "boolean"}},
           ["x", "y"]),
+    _tool("scroll", "Scorre la rotellina del mouse (positivo = su, negativo = giù), opzionalmente sopra il punto x,y dell'ULTIMO screenshot.",
+          {"amount": _I, "x": _I, "y": _I}, ["amount"]),
+    _tool("drag", "Trascina col mouse da (x1,y1) a (x2,y2), coordinate dell'ULTIMO screenshot. Chiede conferma.",
+          {"x1": _I, "y1": _I, "x2": _I, "y2": _I}, ["x1", "y1", "x2", "y2"]),
+    _tool("list_windows", "Elenca i titoli delle finestre aperte e visibili (solo Windows).", {}),
+    _tool("focus_window", "Porta in primo piano la prima finestra il cui titolo contiene il testo dato (solo Windows).",
+          {"title": _S}, ["title"]),
+    _tool("wait", "Attende qualche secondo (max 10), per esempio che un programma finisca di aprirsi.", {"seconds": _I}, ["seconds"]),
+    _tool("clipboard_get", "Legge il testo negli appunti. Chiede conferma (potrebbe contenere dati privati).", {}),
+    _tool("clipboard_set", "Mette del testo negli appunti. Chiede conferma.", {"text": _S}, ["text"]),
 ]
 
 
@@ -143,6 +154,12 @@ class ToolBox:
             return f"Premere: {'+'.join(args.get('keys', []))}"
         if name == "click":
             return f"Cliccare in ({args.get('x')}, {args.get('y')})"
+        if name == "drag":
+            return f"Trascinare da ({args.get('x1')}, {args.get('y1')}) a ({args.get('x2')}, {args.get('y2')})"
+        if name == "clipboard_get":
+            return "Leggere il testo negli appunti."
+        if name == "clipboard_set":
+            return "Mettere negli appunti:\n" + str(args.get("text"))[:300]
         return self.describe(name, args)
 
     @staticmethod
@@ -358,3 +375,82 @@ class ToolBox:
         k = self._shot_scale or 1.0
         self._gui().click(int(x / k), int(y / k), clicks=2 if double else 1, button=button)
         return f"Clic {button} in ({x}, {y})"
+
+    def t_scroll(self, amount: int, x: int | None = None, y: int | None = None):
+        k = self._shot_scale or 1.0
+        gui = self._gui()
+        if x is not None and y is not None:
+            gui.moveTo(int(x / k), int(y / k))
+        gui.scroll(int(amount))
+        return f"Scorso di {amount}."
+
+    def t_drag(self, x1: int, y1: int, x2: int, y2: int):
+        k = self._shot_scale or 1.0
+        gui = self._gui()
+        gui.moveTo(int(x1 / k), int(y1 / k))
+        gui.dragTo(int(x2 / k), int(y2 / k), duration=0.5, button="left")
+        return f"Trascinato da ({x1}, {y1}) a ({x2}, {y2})"
+
+    @staticmethod
+    def _windows() -> list[tuple[int, str]]:
+        import ctypes
+        from ctypes import wintypes
+        u, out = ctypes.windll.user32, []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def cb(hwnd, _):
+            if u.IsWindowVisible(hwnd):
+                n = u.GetWindowTextLengthW(hwnd)
+                if n:
+                    buf = ctypes.create_unicode_buffer(n + 1)
+                    u.GetWindowTextW(hwnd, buf, n + 1)
+                    out.append((hwnd, buf.value))
+            return True
+
+        u.EnumWindows(cb, 0)
+        return out
+
+    def t_list_windows(self):
+        if sys.platform != "win32":
+            return "ERRORE: disponibile solo su Windows."
+        return "\n".join(t for _, t in self._windows()) or "Nessuna finestra."
+
+    def t_focus_window(self, title: str):
+        if sys.platform != "win32":
+            return "ERRORE: disponibile solo su Windows."
+        import ctypes
+        hit = next(((h, t) for h, t in self._windows() if title.lower() in t.lower()), None)
+        if hit is None:
+            return f"ERRORE: nessuna finestra con «{title}» nel titolo."
+        u = ctypes.windll.user32
+        if u.IsIconic(hit[0]):
+            u.ShowWindow(hit[0], 9)   # SW_RESTORE
+        u.keybd_event(0x12, 0, 0, 0); u.keybd_event(0x12, 0, 2, 0)   # tap Alt: lets SetForegroundWindow succeed
+        u.SetForegroundWindow(hit[0])
+        return f"In primo piano: «{hit[1]}»"
+
+    def t_wait(self, seconds: int):
+        time.sleep(max(0, min(int(seconds), 10)))
+        return f"Atteso {max(0, min(int(seconds), 10))} s."
+
+    def t_clipboard_get(self):
+        if sys.platform != "win32":
+            return "ERRORE: disponibile solo su Windows."
+        import win32clipboard as wc
+        wc.OpenClipboard()
+        try:
+            return wc.GetClipboardData(wc.CF_UNICODETEXT)[:MAX_OUT] if wc.IsClipboardFormatAvailable(wc.CF_UNICODETEXT)                 else "Gli appunti non contengono testo."
+        finally:
+            wc.CloseClipboard()
+
+    def t_clipboard_set(self, text: str):
+        if sys.platform != "win32":
+            return "ERRORE: disponibile solo su Windows."
+        import win32clipboard as wc
+        wc.OpenClipboard()
+        try:
+            wc.EmptyClipboard()
+            wc.SetClipboardData(wc.CF_UNICODETEXT, text)
+        finally:
+            wc.CloseClipboard()
+        return f"Messi {len(text)} caratteri negli appunti."

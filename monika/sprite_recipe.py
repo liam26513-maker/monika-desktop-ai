@@ -14,16 +14,28 @@ RAW_URL = "https://raw.githubusercontent.com/{repo}/{commit}/{path}"
 
 CANVAS = (1280, 850)
 
-# Back-to-front. Face parts are inserted between FACE_SLOT markers.
-BASE_BACK = [
-    "h/def/0.png",
-    "b/arms-crossed-10.png", "c/def/arms-crossed-10.png",
-    "b/body-def-1.png", "c/def/body-def-1.png",
-    "b/body-def-0.png", "c/def/body-def-0.png",
-    "b/body-def-head.png",
-    "b/arms-crossed-5.png", "c/def/arms-crossed-5.png",
-]
-BASE_FRONT = ["h/def/10.png"]
+# Wardrobe from the main game folder with every layer the seated pose needs (no cosplay/trademarked costumes).
+OUTFITS = ("def", "blackdress", "blackpinkdress", "nou_shirt", "santa")
+HAIRS = ("def", "down", "downtiedstrand", "braided")
+DEFAULT_OUTFIT, DEFAULT_HAIR = "def", "def"
+
+
+def base_back(outfit: str = DEFAULT_OUTFIT, hair: str = DEFAULT_HAIR) -> list[str]:
+    """Back-to-front layers behind the face. The body is the same for every outfit; only the clothes layers change."""
+    c = f"c/{outfit}"
+    return [f"h/{hair}/0.png",
+            "b/arms-crossed-10.png", f"{c}/arms-crossed-10.png",
+            "b/body-def-1.png", f"{c}/body-def-1.png",
+            "b/body-def-0.png", f"{c}/body-def-0.png",
+            "b/body-def-head.png",
+            "b/arms-crossed-5.png", f"{c}/arms-crossed-5.png"]
+
+
+def base_front(hair: str = DEFAULT_HAIR) -> list[str]:
+    return [f"h/{hair}/10.png"]
+
+
+BASE_BACK, BASE_FRONT = base_back(), base_front()   # default look (kept for the tests)
 # The ponytail layers are cut flat at this row in the source art: fade them out above it.
 HAIR_FADE = {"layers": ("h/def/0.png",), "x_from": 800, "y_from": 690, "y_to": 782}
 
@@ -58,15 +70,15 @@ def face_layers(spec: dict, *, talking: bool) -> list[str]:
     return out
 
 
-def layer_stack(name: str, *, talking: bool = False) -> list[str]:
-    return BASE_BACK + face_layers(EXPRESSIONS[name], talking=talking) + BASE_FRONT
+def layer_stack(name: str, *, talking: bool = False, outfit: str = DEFAULT_OUTFIT, hair: str = DEFAULT_HAIR) -> list[str]:
+    return base_back(outfit, hair) + face_layers(EXPRESSIONS[name], talking=talking) + base_front(hair)
 
 
-def all_layer_paths() -> list[str]:
+def all_layer_paths(outfit: str = DEFAULT_OUTFIT, hair: str = DEFAULT_HAIR) -> list[str]:
     seen: dict[str, None] = {}
     for n in EXPRESSIONS:
         for talking in (False, True):
-            for p in layer_stack(n, talking=talking):
+            for p in layer_stack(n, talking=talking, outfit=outfit, hair=hair):
                 seen[p] = None
     return list(seen)
 

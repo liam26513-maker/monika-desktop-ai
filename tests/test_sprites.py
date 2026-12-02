@@ -58,3 +58,11 @@ def test_download_urls_are_pinned_and_encoded():
     dl = load_script("download_sprites")
     u = dl.layer_url("b/body-def-0.png")
     assert R.COMMIT in u and "Monika%20After%20Story" in u and u.endswith("b/body-def-0.png")
+
+
+def test_outfit_and_hair_only_swap_their_own_layers():
+    base, alt = R.layer_stack("SMILE"), R.layer_stack("SMILE", outfit="blackdress", hair="braided")
+    assert len(base) == len(alt)
+    assert alt[0] == "h/braided/0.png" and alt[-1] == "h/braided/10.png"
+    assert "c/blackdress/body-def-1.png" in alt and not any(x.startswith("c/def/") for x in alt)
+    assert all(R.all_layer_paths(o, h) for o in R.OUTFITS for h in R.HAIRS)

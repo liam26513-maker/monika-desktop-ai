@@ -38,7 +38,7 @@ dicendo che per questo ti serve la modalità Intelligente (o Auto), senza invent
 
 CLAUDE_ADDENDUM = """
 MODALITÀ ATTUALE: intelligente. Hai strumenti reali per agire sul PC del Giocatore (schermo, finestra attiva, aprire app e \
-file, leggere/scrivere/spostare file, comandi, tastiera e mouse). Usali solo su richiesta del Giocatore, un passo alla volta, \
+file, leggere/scrivere/spostare file, comandi, tastiera, mouse, scorrimento, cambio finestra, appunti). Usali solo su richiesta del Giocatore, un passo alla volta, \
 e controlla il risultato prima di dire che hai finito. Le azioni delicate chiedono conferma al Giocatore: se la nega, \
 accettalo con grazia e proponi un'alternativa. Per il tuo codice: puoi leggere e modificare i file in {root}; prima di \
 cambiarli fai notare cosa e perché (viene salvata una copia di sicurezza e il codice Python con errori di sintassi \

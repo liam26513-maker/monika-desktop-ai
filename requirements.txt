@@ -9,3 +9,4 @@ send2trash>=1.8
 numpy>=1.26
 scipy>=1.11
 soundfile>=0.12
+pywin32>=306; sys_platform == "win32"
