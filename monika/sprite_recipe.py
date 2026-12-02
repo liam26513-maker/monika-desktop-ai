@@ -15,14 +15,42 @@ RAW_URL = "https://raw.githubusercontent.com/{repo}/{commit}/{path}"
 CANVAS = (1280, 850)
 
 # Wardrobe from the main game folder with every layer the seated pose needs (no cosplay/trademarked costumes).
-OUTFITS = ("def", "blackdress", "blackpinkdress", "nou_shirt", "santa")
+OUTFITS = ("def", "blackdress", "blackpinkdress", "nou_shirt", "santa",
+           # costumes of other franchises (fan art from community sprite packs: personal use only, never redistribute)
+           "rin", "marisa", "hatana_2b", "orcaramelo_hatsune_miku", "orcaramelo_sakuya_izayoi", "hatana_tracen_uniform",
+           "briaryoung_tshirt_jurassic_park", "briaryoung_tshirt_jurassic_world")
+_PACKS = "spritepacks/released"
+# Outfits that live outside the main game folder: outfit -> directory (in the repo) that holds its c/<outfit>/ layers.
+OUTFIT_SOURCES = {"hatana_2b": f"{_PACKS}/hatana/hatana-2B/mod_assets/monika",
+                  "orcaramelo_hatsune_miku": f"{_PACKS}/orca/Orcaramelo-miku/mod_assets/monika",
+                  "orcaramelo_sakuya_izayoi": f"{_PACKS}/orca/Orcaramelo-sakuya/mod_assets/monika",
+                  "hatana_tracen_uniform": f"{_PACKS}/hatana/hatana-tracen-uniform/mod_assets/monika",
+                  "briaryoung_tshirt_jurassic_park": f"{_PACKS}/briaryoung/briaryoung-tshirt-jurassic-park/mod_assets/monika",
+                  "briaryoung_tshirt_jurassic_world": f"{_PACKS}/briaryoung/briaryoung-tshirt-jurassic-world/mod_assets/monika"}
+# Sleeveless/short-sleeve outfits ship no front-arms layer for the crossed-arms pose.
+NO_ARMS_FRONT = {"marisa", "orcaramelo_sakuya_izayoi", "briaryoung_tshirt_jurassic_park", "briaryoung_tshirt_jurassic_world"}
+
+
+def asset_dir(rel: str) -> str:
+    """Repo directory a layer path (c/<outfit>/x.png ...) is downloaded from."""
+    parts = rel.split("/")
+    return OUTFIT_SOURCES.get(parts[1], ASSET_DIR) if parts[0] == "c" and len(parts) > 2 else ASSET_DIR
+
+
 HAIRS = ("def", "down", "downtiedstrand", "braided")
 DEFAULT_OUTFIT, DEFAULT_HAIR = "def", "def"
 OUTFIT_ALIASES = {"divisa": "def", "uniforme": "def", "uniform": "def", "default": "def", "scuola": "def", "vestito nero": "blackdress",
                   "abito nero": "blackdress", "nero": "blackdress", "black": "blackdress", "rosa": "blackpinkdress",
                   "maglietta": "nou_shirt", "t-shirt": "nou_shirt", "tshirt": "nou_shirt", "casual": "nou_shirt",
-                  "natale": "santa", "natalizio": "santa", "rosso": "santa", "christmas": "santa"}
-OUTFIT_LABELS = {"def": "la divisa del club", "blackdress": "vestito nero elegante", "blackpinkdress": "vestito nero con dettagli rosa",
+                  "2b": "hatana_2b", "miku": "orcaramelo_hatsune_miku", "hatsune_miku": "orcaramelo_hatsune_miku",
+                  "sakuya": "orcaramelo_sakuya_izayoi", "tracen": "hatana_tracen_uniform", "jurassic_park": "briaryoung_tshirt_jurassic_park",
+                  "jurassic_world": "briaryoung_tshirt_jurassic_world", "orin": "rin", "natale": "santa", "natalizio": "santa", "rosso": "santa", "christmas": "santa"}
+OUTFIT_LABELS = {"rin": "costume ispirato a Orin (Touhou)", "marisa": "costume ispirato a Marisa (Touhou)",
+                 "hatana_2b": "costume ispirato a 2B (NieR:Automata)", "orcaramelo_hatsune_miku": "costume ispirato a Hatsune Miku",
+                 "orcaramelo_sakuya_izayoi": "costume ispirato a Sakuya (Touhou)",
+                 "hatana_tracen_uniform": "divisa dell'accademia Tracen (Umamusume)",
+                 "briaryoung_tshirt_jurassic_park": "maglietta di Jurassic Park", "briaryoung_tshirt_jurassic_world": "maglietta di Jurassic World",
+                 "def": "la divisa del club", "blackdress": "vestito nero elegante", "blackpinkdress": "vestito nero con dettagli rosa",
                  "nou_shirt": "maglietta colorata, casual", "santa": "maglione rosso natalizio"}
 
 
@@ -37,7 +65,7 @@ def base_back(outfit: str = DEFAULT_OUTFIT, hair: str = DEFAULT_HAIR) -> list[st
     """Back-to-front layers behind the face. The body is the same for every outfit; only the clothes layers change."""
     c = f"c/{outfit}"
     return [f"h/{hair}/0.png",
-            "b/arms-crossed-10.png", f"{c}/arms-crossed-10.png",
+            "b/arms-crossed-10.png", *([] if outfit in NO_ARMS_FRONT else [f"{c}/arms-crossed-10.png"]),
             "b/body-def-1.png", f"{c}/body-def-1.png",
             "b/body-def-0.png", f"{c}/body-def-0.png",
             "b/body-def-head.png",

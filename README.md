@@ -118,7 +118,7 @@ ritaglio comune così la testa non "salta". Ricetta: `monika/sprite_recipe.py` (
 Tag supportati: `SMILE TEASING SERIOUS CONCERNED EXCITED THINKING` + `SURPRISED SHY SAD LAUGH` (e sinonimi).
 Un tag sconosciuto o mancante → `SMILE`; senza sprite → segnaposto disegnato, mai un crash. `--sheet` crea un foglio di controllo.
 
-**Vestiti e capelli:** `python scripts/download_sprites.py --list` mostra le scelte (vestiti: `def` divisa, `blackdress`, `blackpinkdress`, `nou_shirt`, `santa`; capelli: `def`, `down`, `downtiedstrand`, `braided`). Cambia con `--outfit blackdress --hair down`, oppure scrivi `ui.outfit` / `ui.hair` in `config.json`. Sono tutti in posa seduta, a mezzo busto: nel mod MAS non esistono sprite a figura intera.
+**Vestiti e capelli:** `python scripts/download_sprites.py --list` mostra le scelte (vestiti: `def` divisa, `blackdress`, `blackpinkdress`, `nou_shirt`, `santa`; capelli: `def`, `down`, `downtiedstrand`, `braided`). Cambia con `--outfit blackdress --hair down`, oppure scrivi `ui.outfit` / `ui.hair` in `config.json`. Sono tutti in posa seduta, a mezzo busto: nel mod MAS non esistono sprite a figura intera. Ci sono anche costumi ispirati ad altri franchise (arte di fan, solo uso personale): `rin`, `marisa`, `orcaramelo_sakuya_izayoi` (Touhou), `hatana_2b` (NieR), `orcaramelo_hatsune_miku`, `hatana_tracen_uniform` (Umamusume), `briaryoung_tshirt_jurassic_park` / `_world`.
 
 > Gli sprite sono materiale della community di DDLC/MAS (Team Salvato). Vengono scaricati sul **tuo** PC per uso personale e
 > non fanno parte del progetto: non ridistribuirli e non farne uso commerciale (<http://teamsalvato.com/ip-guidelines/>).

@@ -31,7 +31,7 @@ CACHE = OUT / "_layers"
 
 
 def layer_url(rel: str) -> str:
-    path = urllib.parse.quote(f"{R.ASSET_DIR}/{rel}")
+    path = urllib.parse.quote(f"{R.asset_dir(rel)}/{rel}")
     return R.RAW_URL.format(repo=R.REPO, commit=R.COMMIT, path=path)
 
 

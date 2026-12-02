@@ -66,3 +66,11 @@ def test_outfit_and_hair_only_swap_their_own_layers():
     assert alt[0] == "h/braided/0.png" and alt[-1] == "h/braided/10.png"
     assert "c/blackdress/body-def-1.png" in alt and not any(x.startswith("c/def/") for x in alt)
     assert all(R.all_layer_paths(o, h) for o in R.OUTFITS for h in R.HAIRS)
+
+
+def test_costume_packs_resolve_to_their_own_folders_and_skip_missing_sleeves():
+    assert R.asset_dir("c/hatana_2b/body-def-0.png").startswith("spritepacks/released/hatana/")
+    assert R.asset_dir("c/def/body-def-0.png") == R.ASSET_DIR and R.asset_dir("b/body-def-0.png") == R.ASSET_DIR
+    assert "c/marisa/arms-crossed-10.png" not in R.base_back("marisa") and "c/rin/arms-crossed-10.png" in R.base_back("rin")
+    assert set(R.OUTFIT_SOURCES) <= set(R.OUTFITS) and set(R.NO_ARMS_FRONT) <= set(R.OUTFITS)
+    assert all(o in R.OUTFIT_LABELS for o in R.OUTFITS) and R.normalize_outfit("Miku") == "orcaramelo_hatsune_miku"
