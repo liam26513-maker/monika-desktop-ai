@@ -93,8 +93,8 @@ class Assistant:
 
     def wardrobe(self) -> tuple[str, list[str]] | None:
         """(current outfit, installed outfits) or None when no wardrobe sprites are installed."""
-        from .sprite_recipe import DEFAULT_OUTFIT, OUTFITS
-        have = [o for o in OUTFITS if (self.root / "assets" / "sprites" / o).is_dir()]
+        from .sprite_recipe import DEFAULT_OUTFIT, LOCAL_OUTFITS, OUTFITS
+        have = [o for o in (*OUTFITS, *LOCAL_OUTFITS) if (self.root / "assets" / "sprites" / o).is_dir()]
         if len(have) < 2:
             return None
         cur = self.cfg.get("ui", {}).get("outfit", DEFAULT_OUTFIT)

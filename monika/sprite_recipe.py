@@ -119,7 +119,7 @@ OUTFIT_ALIASES = {"divisa": "def", "uniforme": "def", "uniform": "def", "default
                   "2b": "hatana_2b", "miku": "orcaramelo_hatsune_miku", "hatsune_miku": "orcaramelo_hatsune_miku",
                   "sakuya": "orcaramelo_sakuya_izayoi", "tracen": "hatana_tracen_uniform", "jurassic_park": "briaryoung_tshirt_jurassic_park",
                   "jurassic_world": "briaryoung_tshirt_jurassic_world", "orin": "rin", "natale": "santa", "natalizio": "santa", "rosso": "santa", "christmas": "santa"}
-OUTFIT_LABELS = {"rin": "costume ispirato a Orin (Touhou)", "marisa": "costume ispirato a Marisa (Touhou)",
+OUTFIT_LABELS = {"ddlc": "la posa in piedi originale del gioco", "rin": "costume ispirato a Orin (Touhou)", "marisa": "costume ispirato a Marisa (Touhou)",
                  "hatana_2b": "costume ispirato a 2B (NieR:Automata)", "orcaramelo_hatsune_miku": "costume ispirato a Hatsune Miku",
                  "orcaramelo_sakuya_izayoi": "costume ispirato a Sakuya (Touhou)",
                  "hatana_tracen_uniform": "divisa dell'accademia Tracen (Umamusume)",
@@ -128,11 +128,16 @@ OUTFIT_LABELS = {"rin": "costume ispirato a Orin (Touhou)", "marisa": "costume i
                  "nou_shirt": "maglietta colorata, casual", "santa": "maglione rosso natalizio"}
 
 
+# Built locally from the player's own DDLC copy by scripts/import_ddlc.py (standing pose, original art, never committed).
+LOCAL_OUTFITS = {"ddlc": "la posa in piedi originale del gioco"}
+OUTFIT_ALIASES["ddlc"] = "ddlc"
+
+
 def normalize_outfit(name: str | None) -> str | None:
     """Model-produced outfit name -> known outfit, or None (never invent a folder that does not exist)."""
     n = (name or "").strip().strip("[]").lower().replace(" ", "_") if (name or "").strip().lower() not in OUTFIT_ALIASES else (name or "").strip().lower()
     n = OUTFIT_ALIASES.get(n, n)
-    return n if n in OUTFITS else None
+    return n if n in OUTFITS or n in LOCAL_OUTFITS else None
 
 
 def base_back(outfit: str = DEFAULT_OUTFIT, hair: str = DEFAULT_HAIR) -> list[str]:

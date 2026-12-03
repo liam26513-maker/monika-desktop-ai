@@ -45,7 +45,7 @@ class SpriteBank:
     @property
     def layered(self) -> bool:
         """New-style sprites (hair left out, drawn as overlays); older flat installs already include the hair."""
-        return self.folder != self.root and (self.root / "_acc" / "_hair_back.png").exists()
+        return self.folder != self.root and (self.root / "_acc" / "_hair_back.png").exists() and not (self.folder / "_flat").exists()
 
     def _valid_acc(self, names) -> tuple:
         from .sprite_recipe import ACCESSORIES
