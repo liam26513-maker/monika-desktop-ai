@@ -17,6 +17,9 @@ def main(argv=None) -> int:
         print(report())
         return 0
     cfg = load_config()
+    from . import autostart
+    if autostart.supported() and autostart.is_enabled():
+        autostart.set_enabled(True, ROOT)   # refresh an entry written by an older version
 
     from PySide6.QtWidgets import QApplication
     from .assistant import build_assistant

@@ -35,7 +35,7 @@ def test_toggle_roundtrip(monkeypatch):
     monkeypatch.setattr(autostart, "supported", lambda: True)
     assert not autostart.is_enabled()
     autostart.set_enabled(True, Path("C:/Monika"))
-    assert autostart.is_enabled() and store[autostart.NAME].endswith('run.bat"')
+    assert autostart.is_enabled() and store[autostart.NAME].endswith('run.bat" boot')
     autostart.set_enabled(False, Path("C:/Monika"))
     autostart.set_enabled(False, Path("C:/Monika"))      # idempotent
     assert not autostart.is_enabled()

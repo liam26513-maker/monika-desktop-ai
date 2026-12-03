@@ -28,7 +28,7 @@ def set_enabled(on: bool, root: Path) -> None:
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, KEY, 0, winreg.KEY_SET_VALUE) as k:
         if on:
-            winreg.SetValueEx(k, NAME, 0, winreg.REG_SZ, f'"{Path(root) / "run.bat"}"')
+            winreg.SetValueEx(k, NAME, 0, winreg.REG_SZ, f'"{Path(root) / "run.bat"}" boot')
         else:
             try:
                 winreg.DeleteValue(k, NAME)

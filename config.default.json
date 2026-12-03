@@ -27,5 +27,6 @@
   "tools": {"confirm_dangerous": true},
   "initiative": {"enabled": true, "check_s": 60, "min_gap_min": 25, "max_per_day": 6, "idle_min": 20, "break_after_min": 100, "away_greeting_h": 3, "late_from": 0, "late_to": 5},
   "touch": {"enabled": true},
+  "doki_event": {"enabled": true, "chance": 0.2},
   "watch": {"interval_s": 45, "min_change": 6}
 }

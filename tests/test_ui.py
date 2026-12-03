@@ -290,3 +290,12 @@ def test_accessories_are_layered_over_the_outfit_and_validated(win, qapp, tmp_pa
     assert json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))["ui"]["accessories"] == ["ribbon_red"]
     win.set_accessories([])
     assert win.sprites.accessories == ()
+
+
+def test_doki_event_runs_to_the_end_and_is_remembered(win, qapp, tmp_path):
+    win._doki = "sayori"
+    win._doki_start()
+    assert win.name.text() == "Sayori" and win.busy and not win.input.isEnabled()
+    pump(qapp, seconds=25, until=lambda: win._doki is None and win.name.text() == "Monika")
+    assert win._doki is None and win.name.text() == "Monika" and win.input.isEnabled()
+    assert json.loads((tmp_path / "config.json").read_text())["doki"]["last"] == "sayori"

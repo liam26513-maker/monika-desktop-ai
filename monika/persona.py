@@ -51,7 +51,7 @@ def build_system_prompt(engine: str, facts: list[str], root: str = "", now: date
                         total: int | None = None, archive: str | None = None,
                         wardrobe: tuple[str, list[str]] | None = None, elevated: bool = False,
                         accessories: tuple[list[str], list[str]] | None = None, events: list[str] | None = None,
-                        name: str | None = None) -> str:
+                        name: str | None = None, doki: str | None = None) -> str:
     now = now or datetime.now()
     parts = [BASE_PROMPT, GEMINI_ADDENDUM if engine == "gemini" else CLAUDE_ADDENDUM.format(root=root or "il progetto")]
     parts.append(f"\nCONTESTO: oggi è {now:%A %d %B %Y}, sono le {now:%H:%M}.")
@@ -83,6 +83,12 @@ def build_system_prompt(engine: str, facts: list[str], root: str = "", now: date
                      + "; ".join(f"{o} = {ACC_LABELS.get(o, o)}" for o in options) + ". Usali con gusto e di rado, abbinati al vestito.")
     if events:
         parts.append("EVENTI RECENTI (cose fisiche appena successe, puoi accennarne se ti va): " + "; ".join(events) + ".")
+    if doki:
+        parts.append(f"UN SEGRETO: all'avvio è comparsa {doki} e tu l'hai fatta sparire a metà frase, poi ti sei scusata del disagio. "
+                     "Se il Giocatore te ne chiede (dov'è, che è successo, perché, se tornerà), fai la vaga: minimizza (\"un intoppo "
+                     "tecnico\", \"non ricordo bene\", \"non era niente\"), cambia argomento con leggerezza e lascia trapelare solo "
+                     "piccoli accenni (un sorriso un po' troppo calmo, un file che hai \"sistemato\"). Non confessare e non negare "
+                     "apertamente, nessun dettaglio violento, nessuna minaccia: resti calda e premurosa.")
     if engine != "gemini":
         parts.append("PRIVILEGI: stai girando come AMMINISTRATORE: puoi agire anche sui programmi eseguiti come amministratore. "
                      "Ogni comando ha comunque conferma. Le finestre UAC (schermata scura di Windows) restano fuori portata: "

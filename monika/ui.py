@@ -1,6 +1,7 @@
 """Transparent always-on-top desktop-pet window (PySide6)."""
 from __future__ import annotations
 
+import random
 import subprocess
 import sys
 import threading
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, 
                                QMessageBox, QPushButton, QSystemTrayIcon, QTextBrowser, QToolButton, QVBoxLayout,
                                QWidget)
 
-from . import autostart
+from . import autostart, dokis
 from .config import save_user_setting
 from . import sysinfo
 from .initiative import Initiative
@@ -36,7 +37,7 @@ class SpriteBank:
 
     def __init__(self, folder: Path, height: int, outfit: str | None = None, accessories=()):
         self.root, self.height, self._cache, self._comp, self._ov = Path(folder), height, {}, {}, {}
-        self.outfit = outfit
+        self.outfit, self.doki = outfit, None
         self.accessories = self._valid_acc(accessories)
         self.folder = self._resolve()
 
@@ -54,22 +55,38 @@ class SpriteBank:
         self.accessories, self._comp = self._valid_acc(names), {}
         return self.accessories
 
+    def set_doki(self, name: str | None) -> bool:
+        """Show another Doki (Monika's sprite with recoloured hair) until set_doki(None)."""
+        from .dokis import DOKIS
+        if name is not None and (name not in DOKIS or not self.layered):
+            return False
+        self.doki, self._comp, self._ov = name, {}, {}
+        return True
+
     def _overlay(self, name: str) -> QPixmap | None:
         if name not in self._ov:
-            raw = QPixmap(str(self.root / "_acc" / f"{name}.png"))
+            f = self.root / "_acc" / f"{name}.png"
+            raw = QPixmap()
+            if self.doki and name.startswith("_hair"):
+                from .dokis import DOKIS, tint_png
+                raw.loadFromData(tint_png(f, DOKIS[self.doki]))
+            else:
+                raw = QPixmap(str(f))
             self._ov[name] = None if raw.isNull() else raw.scaledToHeight(self.height, Qt.SmoothTransformation)
         return self._ov[name]
 
     def _compose(self, key: str, base: QPixmap) -> QPixmap:
+        from .dokis import DOKIS
         from .sprite_recipe import BEHIND
-        ck = (self.outfit, key, self.accessories)
+        acc = self._valid_acc(DOKIS[self.doki].acc) if self.doki else self.accessories
+        ck = (self.outfit, key, acc, self.doki)
         if ck not in self._comp:
             out = QPixmap(base.size())
             out.fill(Qt.transparent)
             p = QPainter(out)
-            order = ([f"{a}_back" for a in self.accessories] + ["_hair_back"]
-                     + [f"{a}_front" for a in self.accessories if a in BEHIND] + [None, "_hair_front"]
-                     + [f"{a}_front" for a in self.accessories if a not in BEHIND])
+            order = ([f"{a}_back" for a in acc] + ["_hair_back"]
+                     + [f"{a}_front" for a in acc if a in BEHIND] + [None, "_hair_front"]
+                     + [f"{a}_front" for a in acc if a not in BEHIND])
             for name in order:
                 ov = base if name is None else self._overlay(name)
                 if ov is not None:
@@ -393,7 +410,13 @@ class MonikaWindow(QWidget):
         self._set_sprite()
         self._place(ui.get("position"))
         self.speaker.preload(on_done=lambda s: None)
-        self.say((GREETING_OK.replace("Giocatore", self._player_name()) if has_keys else GREETING_NOKEY), speak=has_keys)
+        self._doki = None
+        name = dokis.pick(cfg.get("doki_event"))
+        if name and self.sprites.set_doki(name):
+            self._doki = name
+            QTimer.singleShot(1200, self._doki_start)
+        else:
+            self.say((GREETING_OK.replace("Giocatore", self._player_name()) if has_keys else GREETING_NOKEY), speak=has_keys)
 
     # ---- helpers ---------------------------------------------------------------------------------
     @staticmethod
@@ -506,7 +529,8 @@ class MonikaWindow(QWidget):
             self._fit()
         if n >= len(self._full):
             self.type_timer.stop()
-            self.set_busy(False)
+            if not self._doki:   # the Doki event keeps the input locked until it is over
+                self.set_busy(False)
 
     def _fit(self) -> None:
         h = int(self.text.document().size().height()) + 6
@@ -653,6 +677,49 @@ class MonikaWindow(QWidget):
             save_user_setting(["ui", "accessories"], names, self.root)
         self._set_sprite()
 
+    # ---- random start-up event: another Doki appears and Monika 'deletes' her -----------------------
+    def _doki_say(self, raw: str, nxt, delay: int) -> None:
+        self.say(raw.replace("{n}", self._player_name()))
+        self._doki_wait(nxt, delay)
+
+    def _doki_wait(self, nxt, delay: int) -> None:
+        if self._typed_token != self._token or self._speaking():
+            QTimer.singleShot(300, lambda: self._doki_wait(nxt, delay))
+        else:
+            QTimer.singleShot(delay, nxt)
+
+    def _doki_start(self) -> None:
+        d = dokis.DOKIS[self._doki]
+        self.set_busy(True)
+        self.name.setText(d.label)
+        self._set_sprite()
+        self._doki_say(d.greet, lambda: self._doki_say(d.cut, self._doki_glitch, 400), 900)
+
+    def _blank(self) -> None:
+        pm = QPixmap(self.sprite.iconSize())
+        pm.fill(Qt.transparent)
+        self.sprite.setIcon(QIcon(pm))
+
+    def _doki_glitch(self, n: int = 0) -> None:
+        self.player.stop()
+        if n < 10:
+            self._blank() if n % 2 == 0 else self._set_sprite()
+            QTimer.singleShot(70, lambda: self._doki_glitch(n + 1))
+        else:
+            self._blank()
+            self.bubble.hide()
+            QTimer.singleShot(1600, self._doki_end)
+
+    def _doki_end(self) -> None:
+        gone, self._doki = self._doki, None
+        self.sprites.set_doki(None)
+        self.name.setText("Monika")
+        self.cfg.setdefault("doki", {})["last"] = gone
+        save_user_setting(["doki", "last"], gone, self.root)   # she remembers, and plays dumb when asked
+        self.set_busy(False)
+        self.set_expression("SMILE")
+        self.say(random.choice(dokis.APOLOGIES).replace("{n}", self._player_name()))
+
     def _initiative_tick(self) -> None:
         idle = sysinfo.idle_seconds()
         if idle >= 300:
@@ -744,6 +811,9 @@ class MonikaWindow(QWidget):
             auto = QAction("Avvia con Windows", m, checkable=True, checked=autostart.is_enabled())
             auto.toggled.connect(lambda on: autostart.set_enabled(on, self.root))
             m.addAction(auto)
+        dk = QAction("Evento a sorpresa all'avvio", m, checkable=True, checked=self.cfg.get("doki_event", {}).get("enabled", True))
+        dk.toggled.connect(self._set_doki_event)
+        m.addAction(dk)
         ini = QAction("Iniziativa di Monika (parla per prima)", m, checkable=True, checked=self.initiative.cfg["enabled"])
         ini.toggled.connect(self._set_initiative)
         m.addAction(ini)
@@ -758,6 +828,10 @@ class MonikaWindow(QWidget):
     def _set_initiative(self, on: bool) -> None:
         self.initiative.cfg["enabled"] = on
         save_user_setting(["initiative", "enabled"], on, self.root)
+
+    def _set_doki_event(self, on: bool) -> None:
+        self.cfg.setdefault("doki_event", {})["enabled"] = on
+        save_user_setting(["doki_event", "enabled"], on, self.root)
 
     def _set_touch(self, on: bool) -> None:
         self.touch.cfg["enabled"] = on
