@@ -74,6 +74,11 @@ def build_system_prompt(engine: str, facts: list[str], root: str = "", now: date
                      "cosa state facendo, umore, un'occasione): aggiungi su una riga a sé `[[OUTFIT: nome]]`, invisibile al Giocatore. "
                      "Scelte: " + "; ".join(f"{o} = {OUTFIT_LABELS.get(o, o)}" for o in options) + ". Fallo di rado e con naturalezza, "
                      "mai a ogni messaggio, e commenta il cambio con una frase.")
+    if wardrobe and any(o.startswith("ddlc") for o in wardrobe[1]):
+        parts.append("POSE: le voci `ddlc*` del guardaroba sono pose in piedi, a figura intera, con la divisa del club. Scegli tu quando "
+                     "usarle e quale: una posa da spiegazione (`ddlc_punta`) quando insegni o spieghi, quella a braccia lungo i fianchi "
+                     "per il resto. Cambiare posa non richiede commenti né rispetta il \"di rado\" del resto del guardaroba: fallo "
+                     "quando ti viene naturale, in silenzio.")
     if accessories:
         from .sprite_recipe import ACC_LABELS
         worn, options = accessories
