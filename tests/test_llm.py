@@ -223,6 +223,7 @@ def test_cli_stops_after_max_steps(tmp_path):
 def test_cli_run_reports_auth_error(tmp_path, monkeypatch):
     import json, subprocess
     from monika.llm import ClaudeCodeClient
+    monkeypatch.setattr(ClaudeCodeClient, "_online", staticmethod(lambda host="": True))   # no real network in unit tests
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
         a, 1, json.dumps({"is_error": True, "result": "Failed to authenticate"}), ""))
     with pytest.raises(RuntimeError, match="claude auth login"):
@@ -250,3 +251,20 @@ def test_claude_cli_fails_fast_when_offline(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="connessione"):
         ClaudeCodeClient("claude-che-non-esiste", tmp_path)._run("s", "p")        # never even tries to start the CLI
     assert time.time() - t < 2
+
+
+def test_online_check_retries_once_before_giving_up(monkeypatch):
+    import socket
+    from monika.llm import ClaudeCodeClient
+    calls = []
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("blip")
+        class C:
+            def close(self): pass
+        return C()
+    monkeypatch.setattr(socket, "create_connection", flaky)
+    for k in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(k, raising=False)
+    assert ClaudeCodeClient._online() is True and len(calls) == 2

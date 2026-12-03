@@ -164,11 +164,13 @@ class ClaudeCodeClient:
         import socket
         if any(os.environ.get(k) for k in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy")):
             return True
-        try:
-            socket.create_connection((host, 443), timeout=4).close()
-            return True
-        except OSError:
-            return False
+        for _ in range(2):   # one lost packet or DNS hiccup must not block Claude when the network is fine
+            try:
+                socket.create_connection((host, 443), timeout=4).close()
+                return True
+            except OSError:
+                continue
+        return False
 
     def _run(self, system: str, prompt: str) -> str:
         import os
