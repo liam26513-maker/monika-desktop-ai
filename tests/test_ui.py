@@ -299,3 +299,24 @@ def test_doki_event_runs_to_the_end_and_is_remembered(win, qapp, tmp_path):
     pump(qapp, seconds=25, until=lambda: win._doki is None and win.name.text() == "Monika")
     assert win._doki is None and win.name.text() == "Monika" and win.input.isEnabled()
     assert json.loads((tmp_path / "config.json").read_text())["doki"]["last"] == "sayori"
+
+
+def test_study_mode_offer_accept_map_board_and_end(win, qapp, tmp_path):
+    h0 = win.sprite_h
+    win._study_offer("Appunti di biologia")
+    assert not win.offer_row.isHidden() and win._offer
+    win._study_answer(True)
+    assert win._study and win.offer_row.isHidden() and win.sprite_h >= h0 and win._board is not None
+    pump(qapp, until=lambda: bool(win.assistant.calls))
+    assert "Appunti di biologia" in win.assistant.calls[0][0] and win.assistant.study_topic == "Appunti di biologia"
+    win.show_reply(parse_reply("[SMILE] Vediamo.\n[[MAP: ## Cellula]]\n[[BOARD: 1+1=2]]"), speak=False)
+    assert "## Cellula" in win._study["path"].read_text(encoding="utf-8") and win._board.board.toPlainText() == "1+1=2"
+    win._study_end()
+    assert win._study is None and win._board is None and win.sprite_h == h0 and win.assistant.study_topic is None
+
+
+def test_study_offer_declined_restores_look_and_goes_quiet(win):
+    win._study_offer("Ripasso")
+    win._study_answer(False)
+    assert win._offer is None and win.offer_row.isHidden() and win._look is None
+    assert win.detector.feed("Ripasso capitolo 2", __import__("time").time()) is None

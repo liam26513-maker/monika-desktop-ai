@@ -47,6 +47,17 @@ def foreground_is_fullscreen() -> bool:
     return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
 
 
+def foreground_title() -> str:
+    """Title of the window in front ('' when unknown). Used only for local matching."""
+    if sys.platform != "win32":
+        return ""
+    import ctypes
+    u = ctypes.windll.user32
+    hwnd = u.GetForegroundWindow()
+    buf = ctypes.create_unicode_buffer(256)
+    return buf.value if hwnd and u.GetWindowTextW(hwnd, buf, 256) else ""
+
+
 def is_admin() -> bool:
     if sys.platform != "win32":
         return False

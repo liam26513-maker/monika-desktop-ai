@@ -13,10 +13,10 @@ from PySide6.QtCore import QObject, QPoint, QRect, Qt, QThread, QTimer, QUrl, Si
 from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMenu,
-                               QMessageBox, QPushButton, QSystemTrayIcon, QTextBrowser, QToolButton, QVBoxLayout,
-                               QWidget)
+                               QMessageBox, QPushButton, QSystemTrayIcon, QTabWidget, QTextBrowser, QTextEdit,
+                               QToolButton, QVBoxLayout, QWidget)
 
-from . import autostart, dokis
+from . import autostart, dokis, study
 from .config import save_user_setting
 from . import sysinfo
 from .initiative import Initiative
@@ -296,6 +296,38 @@ QToolButton:hover {{ background: rgba(255,255,255,24); border-radius: 8px; }}
 """
 
 
+class StudyBoard(QWidget):
+    """Study window: the topic map (the Markdown file, shown live) and a chalkboard for what needs writing out."""
+    finished = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowFlags(Qt.Tool | Qt.WindowStaysOnTopHint)
+        self.setWindowTitle("Studio con Monika")
+        self.resize(520, 620)
+        self.map = QTextBrowser()
+        self.board = QTextEdit()
+        self.board.setReadOnly(True)
+        self.board.setStyleSheet("background:#1f3a2e; color:#f1f1e6; font-family:Consolas,monospace; font-size:15px; padding:8px;")
+        self.board.setPlaceholderText("La lavagna è pulita: la userò quando serve.")
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.map, "Mappa")
+        self.tabs.addTab(self.board, "Lavagna")
+        done = QPushButton("Ho finito di studiare")
+        done.clicked.connect(self.finished.emit)
+        lay = QVBoxLayout(self)
+        lay.addWidget(self.tabs)
+        lay.addWidget(done)
+
+    def set_map(self, md: str) -> None:
+        self.map.setMarkdown(md)
+        self.map.verticalScrollBar().setValue(self.map.verticalScrollBar().maximum())
+
+    def set_board(self, text: str) -> None:
+        self.board.setPlainText(text)
+        self.tabs.setCurrentWidget(self.board)
+
+
 class MonikaWindow(QWidget):
     def __init__(self, cfg: dict, assistant, speaker, root: Path, has_keys: bool = True):
         super().__init__()
@@ -336,6 +368,15 @@ class MonikaWindow(QWidget):
         bl.setSpacing(2)
         for w in (self.name, self.text, self.status):
             bl.addWidget(w)
+        self.offer_row = QFrame()
+        orow = QHBoxLayout(self.offer_row)
+        orow.setContentsMargins(0, 4, 0, 0)
+        for label, yes in (("Sì, aiutami", True), ("No, grazie", False)):
+            b = QPushButton(label)
+            b.clicked.connect(lambda _c=False, y=yes: self._study_answer(y))
+            orow.addWidget(b)
+        self.offer_row.hide()
+        bl.addWidget(self.offer_row)
         self.bubble.setFixedWidth(ui["bubble_width"])
         self.bubble.hide()
 
@@ -361,6 +402,9 @@ class MonikaWindow(QWidget):
         self._active_since, self._init_busy = time.time(), False
         self.init_timer = QTimer(self, interval=int(self.initiative.cfg["check_s"]) * 1000, timeout=self._initiative_tick)
         self.init_timer.start()
+        self.detector = study.Detector(cfg.get("study"))
+        self.study_timer = QTimer(self, interval=int(self.detector.cfg["check_s"]) * 1000, timeout=self._study_tick)
+        self.study_timer.start()
         self.touch = Touch(cfg.get("touch", {}))
         self._typing_reaction = False
         self._rest_tag, self._restore_at, self._press_at, self._hit, self._hit_key = DEFAULT_EXPRESSION, 0.0, None, None, None
@@ -378,8 +422,8 @@ class MonikaWindow(QWidget):
         self.bar.setFixedWidth(ui["bubble_width"])
 
         # sprite on top; bubble + bar overlap its lower body (DDLC textbox style)
-        sp_w = self.sprites.get("SMILE").width()
-        self.setFixedWidth(max(sp_w, ui["bubble_width"]) + 16)
+        self._base_h, self._study, self._offer, self._look, self._board = self.sprite_h, None, None, None, None
+        self._fit_size()
         grid = QGridLayout(self)
         grid.setContentsMargins(8, 8, 8, 8)
         grid.addWidget(self.sprite, 0, 0, Qt.AlignTop | Qt.AlignHCenter)
@@ -389,7 +433,6 @@ class MonikaWindow(QWidget):
         bottom.addWidget(self.bubble, 0, Qt.AlignHCenter)
         bottom.addWidget(self.bar, 0, Qt.AlignHCenter)
         grid.addLayout(bottom, 0, 0)
-        self.setFixedHeight(self.sprite_h + 8 + 8 + 46)
 
         # --- audio, timers, tray, confirm
         self.player = QMediaPlayer(self)
@@ -441,6 +484,10 @@ class MonikaWindow(QWidget):
         scr = QGuiApplication.primaryScreen().availableGeometry()
         self.move(scr.right() - self.width() - 24, scr.bottom() - self.height() - 8)
 
+    def _fit_size(self) -> None:
+        self.setFixedWidth(max(self.sprites.get("SMILE").width(), self.cfg["ui"]["bubble_width"]) + 16)
+        self.setFixedHeight(self.sprite_h + 8 + 8 + 46)
+
     def _build_tray(self) -> None:
         self.tray = QSystemTrayIcon(QIcon(self.sprites.get("SMILE").scaledToHeight(64, Qt.SmoothTransformation)), self)
         menu = QMenu()
@@ -482,6 +529,7 @@ class MonikaWindow(QWidget):
 
     def show_reply(self, reply: Reply, speak: bool = True) -> None:
         self._typing_reaction = False
+        self._study_apply(reply)
         if reply.outfit:
             self.set_outfit(reply.outfit)
         if reply.accessories is not None:
@@ -549,6 +597,10 @@ class MonikaWindow(QWidget):
         if not text or self.busy:
             return
         self.input.clear()
+        self._study_hide_offer(declined=True)
+        self._ask(text)
+
+    def _ask(self, text: str) -> None:
         self.set_busy(True)
         self._typing_reaction = False
         self.set_expression("THINKING")
@@ -720,6 +772,97 @@ class MonikaWindow(QWidget):
         self.set_expression("SMILE")
         self.say(random.choice(dokis.APOLOGIES).replace("{n}", self._player_name()))
 
+    # ---- study mode: she notices you are studying, offers help, then teaches with a map and a board ---
+    def _study_tick(self) -> None:
+        if self.busy or self._init_busy or self._study or self._offer or self._doki or not self.isVisible():
+            return
+        if topic := self.detector.feed(sysinfo.foreground_title()):
+            self._study_offer(topic)
+
+    def _teacher(self, on: bool) -> None:
+        if on:
+            self._look = (self.sprites.outfit, self.sprites.accessories)
+            self.sprites.set_outfit(study.TEACHER_OUTFIT)
+            self.sprites.set_accessories(study.TEACHER_ACC)
+        elif self._look:
+            self.sprites.set_outfit(self._look[0] or "def")
+            self.sprites.set_accessories(self._look[1])
+            self._look = None
+        self._set_sprite()
+
+    def _study_offer(self, topic: str) -> None:
+        self._offer = topic
+        self._teacher(True)
+        what = f" («{topic}»)" if topic else ""
+        self.say(study.OFFER.replace("{what}", what).replace("{n}", self._player_name()))
+        self.offer_row.show()
+
+    def _study_hide_offer(self, declined: bool = False) -> None:
+        if self._offer is None:
+            return
+        self._offer = None
+        self.offer_row.hide()
+        if declined:
+            self.detector.declined()
+        if not self._study:
+            self._teacher(False)
+
+    def _study_answer(self, yes: bool) -> None:
+        topic = self._offer
+        if yes:
+            self._study_hide_offer()
+            self._study_start(topic or study.FREE_TOPIC)
+        else:
+            self._study_hide_offer(declined=True)
+            self.say("[SMILE] Va bene! Se cambi idea, chiamami.")
+
+    def _study_start(self, topic: str) -> None:
+        if self._study:
+            return
+        vault = getattr(self.assistant.memory, "vault", None) or (self.root / "data" / "vault")
+        path = study.start_map(study.map_path(vault, topic, datetime.now().strftime("%Y-%m-%d")), topic)
+        self._study = {"topic": topic, "path": path}
+        self.assistant.study_topic = topic
+        if self._look is None:
+            self._teacher(True)
+        avail_h = QGuiApplication.primaryScreen().availableGeometry().height()
+        self._resize_sprite(max(self._base_h, min(int(self._base_h * self.detector.cfg["scale"]), avail_h - 130)))
+        self._board = StudyBoard()
+        self._board.finished.connect(self._study_end)
+        self._board.set_map(path.read_text(encoding="utf-8"))
+        self._board.move(max(0, self.x() - self._board.width() - 12), max(0, self.y()))
+        self._board.show()
+        self._ask(study.FREE_PROMPT if topic == study.FREE_TOPIC else study.ACCEPT_PROMPT.format(topic=topic))
+
+    def _resize_sprite(self, h: int) -> None:
+        br = self.frameGeometry().bottomRight()
+        self.sprites.height, self.sprites._cache, self.sprites._comp, self.sprites._ov = h, {}, {}, {}
+        self.sprite_h = h
+        self._fit_size()
+        self._set_sprite()
+        self.move(br.x() - self.frameGeometry().width() + 1, br.y() - self.frameGeometry().height() + 1)
+
+    def _study_apply(self, reply: Reply) -> None:
+        if not self._study or self._board is None:
+            return
+        if reply.map:
+            study.append_map(self._study["path"], "\n\n".join(reply.map))
+            self._board.set_map(self._study["path"].read_text(encoding="utf-8"))
+        if reply.board is not None:
+            self._board.set_board(reply.board)
+
+    def _study_end(self) -> None:
+        if not self._study:
+            return
+        self._study = None
+        self.assistant.study_topic = None
+        if self._board is not None:
+            self._board.close()
+            self._board = None
+        self._resize_sprite(self._base_h)
+        self._teacher(False)
+        self.say("[CONTENT] Bel lavoro, {n}! Ho salvato la mappa nella cartella Studio del tuo archivio: ripassala quando vuoi.".replace("{n}", self._player_name()))
+
     def _initiative_tick(self) -> None:
         idle = sysinfo.idle_seconds()
         if idle >= 300:
@@ -811,6 +954,13 @@ class MonikaWindow(QWidget):
             auto = QAction("Avvia con Windows", m, checkable=True, checked=autostart.is_enabled())
             auto.toggled.connect(lambda on: autostart.set_enabled(on, self.root))
             m.addAction(auto)
+        if self._study:
+            m.addAction("Termina la modalità studio", self._study_end)
+        else:
+            m.addAction("Studiamo insieme (modalità studio)", lambda: self._study_start(study.FREE_TOPIC))
+        sw = QAction("Offri aiuto quando mi vede studiare", m, checkable=True, checked=self.detector.cfg["enabled"])
+        sw.toggled.connect(self._set_study_watch)
+        m.addAction(sw)
         dk = QAction("Evento a sorpresa all'avvio", m, checkable=True, checked=self.cfg.get("doki_event", {}).get("enabled", True))
         dk.toggled.connect(self._set_doki_event)
         m.addAction(dk)
@@ -832,6 +982,10 @@ class MonikaWindow(QWidget):
     def _set_doki_event(self, on: bool) -> None:
         self.cfg.setdefault("doki_event", {})["enabled"] = on
         save_user_setting(["doki_event", "enabled"], on, self.root)
+
+    def _set_study_watch(self, on: bool) -> None:
+        self.detector.cfg["enabled"] = on
+        save_user_setting(["study", "enabled"], on, self.root)
 
     def _set_touch(self, on: bool) -> None:
         self.touch.cfg["enabled"] = on
