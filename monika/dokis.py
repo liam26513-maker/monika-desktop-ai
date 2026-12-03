@@ -9,7 +9,7 @@ import io
 import random
 from dataclasses import dataclass
 
-DEFAULTS = {"enabled": True, "chance": 0.2}
+DEFAULTS = {"enabled": True, "chance": 0.3}
 
 
 @dataclass(frozen=True)
