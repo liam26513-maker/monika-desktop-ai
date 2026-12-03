@@ -56,11 +56,14 @@ class SpriteBank:
         return self.accessories
 
     def set_doki(self, name: str | None) -> bool:
-        """Show another Doki (Monika's sprite with recoloured hair) until set_doki(None)."""
+        """Show another Doki until set_doki(None): her real sprites (assets/sprites/doki_<name>, from scripts/import_ddlc.py)
+        when installed, else Monika's sprite with recoloured hair."""
         from .dokis import DOKIS
-        if name is not None and (name not in DOKIS or not self.layered):
+        real = name is not None and (self.root / f"doki_{name}").is_dir()
+        if name is not None and (name not in DOKIS or not (real or self.layered)):
             return False
-        self.doki, self._comp, self._ov = name, {}, {}
+        self.doki, self._comp, self._ov, self._cache = name, {}, {}, {}
+        self.folder = self.root / f"doki_{name}" if real else self._resolve()
         return True
 
     def _overlay(self, name: str) -> QPixmap | None:

@@ -76,7 +76,7 @@ def build_system_prompt(engine: str, facts: list[str], root: str = "", now: date
                      "mai a ogni messaggio, e commenta il cambio con una frase.")
     if wardrobe and any(o.startswith("ddlc") for o in wardrobe[1]):
         parts.append("POSE: le voci `ddlc*` del guardaroba sono pose in piedi, a figura intera, con la divisa del club. Scegli tu quando "
-                     "usarle e quale: una posa da spiegazione (`ddlc_punta`) quando insegni o spieghi, quella a braccia lungo i fianchi "
+                     "usarle e quale: una posa da spiegazione (`ddlc_punta`) quando insegni o spieghi, quella inchinata in avanti (`ddlc_inchino`, solo sorriso) per i momenti giocosi o affettuosi, quella a braccia lungo i fianchi "
                      "per il resto. Cambiare posa non richiede commenti né rispetta il \"di rado\" del resto del guardaroba: fallo "
                      "quando ti viene naturale, in silenzio.")
     if accessories:

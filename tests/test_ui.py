@@ -320,3 +320,20 @@ def test_study_offer_declined_restores_look_and_goes_quiet(win):
     win._study_answer(False)
     assert win._offer is None and win.offer_row.isHidden() and win._look is None
     assert win.detector.feed("Ripasso capitolo 2", __import__("time").time()) is None
+
+
+def test_real_doki_sprites_are_used_when_installed_and_flat_outfits_skip_hair_overlays(win, qapp, tmp_path):
+    from PIL import Image
+    sp = tmp_path / "assets" / "sprites"
+    for d, col in (("def", (0, 0, 255, 255)), ("doki_sayori", (255, 0, 0, 255)), ("ddlc", (0, 255, 0, 255))):
+        (sp / d).mkdir(parents=True)
+        Image.new("RGBA", (60, 80), col).save(sp / d / "SMILE.png")
+    (sp / "_acc").mkdir()
+    Image.new("RGBA", (60, 80), (9, 9, 9, 255)).save(sp / "_acc" / "_hair_back.png")
+    for d in ("ddlc", "doki_sayori"):
+        (sp / d / "_flat").write_text("x")
+    win.sprites.set_outfit("ddlc")
+    assert not win.sprites.layered and win.sprites.get("SMILE").toImage().pixelColor(3, 3).green() == 255   # no hair overlay on top
+    win.sprites.set_outfit("def")
+    assert win.sprites.set_doki("sayori") and win.sprites.get("SMILE").toImage().pixelColor(3, 3).red() == 255
+    assert win.sprites.set_doki(None) and win.sprites.get("SMILE").toImage().pixelColor(3, 3).blue() == 255  # back to her own outfit

@@ -121,7 +121,8 @@ OUTFIT_ALIASES = {"divisa": "def", "uniforme": "def", "uniform": "def", "default
                   "jurassic_world": "briaryoung_tshirt_jurassic_world", "orin": "rin", "natale": "santa", "natalizio": "santa", "rosso": "santa", "christmas": "santa"}
 # Built locally from the player's own DDLC copy by scripts/import_ddlc.py (standing pose, original art, never committed).
 LOCAL_OUTFITS = {"ddlc": "posa in piedi originale del gioco, braccia lungo i fianchi",
-                 "ddlc_punta": "posa in piedi originale del gioco, mano sul fianco e dito alzato (da spiegazione)"}
+                 "ddlc_punta": "posa in piedi originale del gioco, mano sul fianco e dito alzato (da spiegazione)",
+                 "ddlc_inchino": "posa originale del gioco inchinata in avanti, giocosa (solo sorriso e bocca aperta)"}
 OUTFIT_LABELS = {**LOCAL_OUTFITS, "rin": "costume ispirato a Orin (Touhou)", "marisa": "costume ispirato a Marisa (Touhou)",
                  "hatana_2b": "costume ispirato a 2B (NieR:Automata)", "orcaramelo_hatsune_miku": "costume ispirato a Hatsune Miku",
                  "orcaramelo_sakuya_izayoi": "costume ispirato a Sakuya (Touhou)",
