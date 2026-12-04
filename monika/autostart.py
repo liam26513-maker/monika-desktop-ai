@@ -1,6 +1,11 @@
-"""Start-with-Windows toggle via the per-user Run registry key (no admin needed)."""
+"""Start-with-Windows toggle via a script in the per-user Startup folder (no admin needed).
+
+The old Run registry value is still read and removed: on this PC Windows silently skipped it at logon (no boot.log ever
+appeared), while Startup-folder scripts do run.
+"""
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -12,9 +17,11 @@ def supported() -> bool:
     return sys.platform == "win32"
 
 
-def is_enabled() -> bool:
-    if not supported():
-        return False
+def _script() -> Path:
+    return Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / f"{NAME}.vbs"
+
+
+def _registry_has() -> bool:
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, KEY) as k:
@@ -24,13 +31,21 @@ def is_enabled() -> bool:
         return False
 
 
+def is_enabled() -> bool:
+    return supported() and (_script().exists() or _registry_has())
+
+
 def set_enabled(on: bool, root: Path) -> None:
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, KEY, 0, winreg.KEY_SET_VALUE) as k:
-        if on:
-            winreg.SetValueEx(k, NAME, 0, winreg.REG_SZ, f'"{Path(root) / "run.bat"}" boot')
-        else:
-            try:
-                winreg.DeleteValue(k, NAME)
-            except FileNotFoundError:
-                pass
+        try:
+            winreg.DeleteValue(k, NAME)   # never both: she would start twice
+        except FileNotFoundError:
+            pass
+    s = _script()
+    if on:
+        s.parent.mkdir(parents=True, exist_ok=True)
+        # window style 0 = hidden; run.bat "boot" waits for desktop and network and writes data\boot.log
+        s.write_text(f'CreateObject("WScript.Shell").Run """{Path(root) / "run.bat"}"" boot", 0, False\r\n', encoding="utf-8")
+    else:
+        s.unlink(missing_ok=True)
