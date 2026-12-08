@@ -29,5 +29,7 @@
   "touch": {"enabled": true},
   "study": {"enabled": true, "check_s": 20, "hits": 3, "cooldown_min": 60, "declined_cooldown_min": 240, "scale": 1.3},
   "doki_event": {"enabled": true, "chance": 0.3},
-  "watch": {"interval_s": 45, "min_change": 6}
+  "watch": {"interval_s": 45, "min_change": 6},
+  "senses": {"enabled": false, "min_min": 6, "max_min": 14, "listen_s": 12},
+  "idle_sprite": {"enabled": true, "min_s": 20, "max_s": 45}
 }

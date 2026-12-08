@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, 
                                QMessageBox, QPushButton, QSystemTrayIcon, QTabWidget, QTextBrowser, QTextEdit,
                                QToolButton, QVBoxLayout, QWidget)
 
-from . import autostart, dokis, study
+from . import autostart, dokis, senses, study
 from .config import save_user_setting
 from . import sysinfo
 from .initiative import Initiative
@@ -256,6 +256,24 @@ class GlanceWorker(QThread):
             self.done.emit(None)
 
 
+class SenseWorker(QThread):
+    done = Signal(object)
+
+    def __init__(self, fn):
+        super().__init__()
+        self.fn = fn
+
+    def run(self) -> None:
+        import pythoncom
+        pythoncom.CoInitialize()   # audio devices are COM objects: every thread needs its own init
+        try:
+            self.done.emit(self.fn())
+        except Exception:  # noqa: BLE001 - quota or network: she just stays quiet
+            self.done.emit(None)
+        finally:
+            pythoncom.CoUninitialize()
+
+
 class InitiativeWorker(QThread):
     done = Signal(object, str)
 
@@ -408,8 +426,15 @@ class MonikaWindow(QWidget):
         self.detector = study.Detector(cfg.get("study"))
         self.study_timer = QTimer(self, interval=int(self.detector.cfg["check_s"]) * 1000, timeout=self._study_tick)
         self.study_timer.start()
+        self.sense_cfg = {**senses.DEFAULTS, **cfg.get("senses", {})}
+        self._sensing = False
+        self.sense_timer = QTimer(self, singleShot=True, timeout=self._sense_tick)
+        self._schedule_sense()
+        self.idle_cfg = {"enabled": True, "min_s": 20, "max_s": 45, **cfg.get("idle_sprite", {})}
+        self.idle_sprite_timer = QTimer(self, singleShot=True, timeout=self._idle_sprite_tick)
+        self._schedule_idle_sprite()
         self.touch = Touch(cfg.get("touch", {}))
-        self._typing_reaction = False
+        self._typing_reaction, self._moods = False, []
         self._rest_tag, self._restore_at, self._press_at, self._hit, self._hit_key = DEFAULT_EXPRESSION, 0.0, None, None, None
         self.react_timer = QTimer(self, interval=250, timeout=self._react_tick)
         self.setMouseTracking(True)   # hover without a pressed button: she feels the cursor like a hand
@@ -538,6 +563,9 @@ class MonikaWindow(QWidget):
         if reply.accessories is not None:
             self.set_accessories(reply.accessories)
         self.set_expression(reply.tag)
+        self._moods = list(reply.moods)
+        if reply.sense and self.sense_cfg["enabled"] and not self._sensing:
+            self._sense(reply.sense, asked=True)
         if reply.code_blocks:
             QApplication.clipboard().setText(max((c for _l, c in reply.code_blocks), key=len))
         self._token += 1
@@ -577,6 +605,8 @@ class MonikaWindow(QWidget):
         if n != self._shown:
             self._shown = n
             self.text.setPlainText(self._full[:n])
+            while self._moods and n >= self._moods[0][0] * len(self._full):
+                self.set_expression(self._moods.pop(0)[1])
             self._fit()
         if n >= len(self._full):
             self.type_timer.stop()
@@ -664,6 +694,75 @@ class MonikaWindow(QWidget):
         self._glancing = False
         if reply is not None and self.eye.isChecked() and not self.busy:
             self.show_reply(reply)
+
+    # ---- she never stays frozen on one sprite ---------------------------------------------------
+    def _schedule_idle_sprite(self) -> None:
+        if self.idle_cfg["enabled"]:
+            self.idle_sprite_timer.start(int(random.uniform(self.idle_cfg["min_s"], self.idle_cfg["max_s"]) * 1000))
+
+    def _free(self) -> bool:
+        return not (self.busy or self._study or self._offer or self._doki or self._speaking()) and self.isVisible()
+
+    def _idle_sprite_tick(self) -> None:
+        self._schedule_idle_sprite()
+        if not self._free():
+            return
+        from .sprite_recipe import LOCAL_OUTFITS
+        uniform = [o for o in ("def", *LOCAL_OUTFITS) if (self.sprites.root / o).is_dir()]
+        if self.sprites.outfit in uniform and len(uniform) > 1 and random.random() < 0.5:
+            # same school uniform, another pose; not saved: her chosen outfit comes back at the next start
+            self.sprites.set_outfit(random.choice([o for o in uniform if o != self.sprites.outfit]))
+        self.set_expression(random.choice([t for t in ("SMILE", "CONTENT", "TEASING", "THINKING", "SHY", "EXCITED") if t != self.tag]))
+
+    # ---- senses ---------------------------------------------------------------------------------
+    def _schedule_sense(self) -> None:
+        if self.sense_cfg["enabled"]:
+            self.sense_timer.start(int(random.uniform(self.sense_cfg["min_min"], self.sense_cfg["max_min"]) * 60_000))
+
+    def _sense_tick(self) -> None:
+        self._schedule_sense()
+        if self._sensing or not self._free() or sysinfo.foreground_is_fullscreen():
+            return
+        w = SenseWorker(self.assistant.wants_to_sense)
+        w.done.connect(lambda kinds: kinds and self.sense_cfg["enabled"] and self._free() and self._sense(kinds, asked=False))
+        self._keep(w)
+        w.start()
+
+    def _sense(self, kinds: list, asked: bool) -> None:
+        self._sensing = True
+        QTimer.singleShot(500, lambda: self._sense_when_quiet(list(kinds), asked))
+
+    def _sense_when_quiet(self, kinds: list, asked: bool) -> None:
+        if self._speaking() or self.busy:   # don't record her own voice
+            QTimer.singleShot(500, lambda: self._sense_when_quiet(kinds, asked))
+            return
+        icons = {"schermi": "🖥 schermi", "audio_pc": "🔊 audio del PC", "microfono": "🎙 microfono", "webcam": "📷 webcam"}
+        self.status.setText("Sto percependo: " + ", ".join(icons[k] for k in kinds))   # always visible while she senses
+        self.status.show()
+        self.bubble.show()
+        if "webcam" in kinds:
+            senses.webcam_shot(self, lambda jpeg: self._sense_run(kinds, jpeg, asked))
+        else:
+            self._sense_run(kinds, None, asked)
+
+    def _sense_run(self, kinds: list, jpeg, asked: bool) -> None:
+        w = SenseWorker(lambda: self.assistant.perceive(kinds, jpeg, asked))
+        w.done.connect(self._on_sensed)
+        self._keep(w)
+        w.start()
+
+    def _on_sensed(self, reply) -> None:
+        self.status.hide()
+        if reply is not None and not self.busy and not self._doki:
+            self.show_reply(reply)
+        self._sensing = False
+
+    def _set_senses(self, on: bool) -> None:
+        self.sense_cfg["enabled"] = on
+        self.cfg.setdefault("senses", {})["enabled"] = on
+        save_user_setting(["senses", "enabled"], on, self.root)
+        self.sense_timer.stop()
+        self._schedule_sense()
 
     def set_outfit(self, name: str) -> None:
         if name and name != self.sprites.outfit and self.sprites.set_outfit(name):
@@ -973,6 +1072,9 @@ class MonikaWindow(QWidget):
         tch = QAction("Reagisce al mouse (carezze e colpetti)", m, checkable=True, checked=self.touch.enabled)
         tch.toggled.connect(self._set_touch)
         m.addAction(tch)
+        sn = QAction("Sensi: schermi, audio, microfono e webcam (decide lei)", m, checkable=True, checked=self.sense_cfg["enabled"])
+        sn.toggled.connect(self._set_senses)
+        m.addAction(sn)
         m.addAction("Dimentica tutto (azzera memoria)", self._forget)
         m.addSeparator()
         m.addAction("Esci", QApplication.instance().quit)

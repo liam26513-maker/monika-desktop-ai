@@ -192,6 +192,11 @@ CLI riprova finché non scade il timeout di 100 s). Capelli: frangia davanti al 
 - **Parla ma non è la voce clonata** → la riga "Voce:" indica cosa manca (campione, pacchetto, GPU).
 - **"Ahi, qualcosa non ha funzionato: …"** → di solito chiave API errata o quota esaurita; `run_debug.bat` per i dettagli.
 
+### Sensi e sprite
+
+- **Sprite:** la faccia segue il tono mentre parla, e quando è libera cambia espressione (e posa, se porta la divisa) ogni 20-45 secondi (`idle_sprite` in config).
+- **Sensi** (menu tasto destro, spenti di default): tutti i monitor, l'audio del PC, il microfono e la webcam. Sceglie lei quando usarli (ogni 6-14 minuti ci pensa) oppure glielo chiedi. Mentre percepisce compare la scritta "Sto percependo: ...". Nulla viene salvato su disco, ma le immagini e l'audio vengono inviati a Google Gemini per essere capiti: col piano gratuito Google può usarli per migliorare i suoi servizi, anche con revisione umana. Avvisa chi è nella stanza.
+
 ### Modalità studio
 Ogni 20 s Monika legge **solo in locale** il titolo della finestra in primo piano: se per 3 controlli di fila sembra studio (appunti, lezione, esame, riassunto, Wikipedia, Khan Academy…), si veste da professoressa (vestito nero + orecchini di perle) e chiede se vuoi aiuto (Sì/No). Il titolo esce dal PC solo se rispondi di sì. Con il sì diventa più grande e si apre la finestra "Studio con Monika": **Mappa** (il file Markdown `data/vault/Studio/<data>-<argomento>.md`, aggiornato mentre spiega) e **Lavagna** (per formule, calcoli, schemi, solo quando serve). Con "Ho finito di studiare" torna normale. Menu tasto destro: "Studiamo insieme" (avvio a mano), "Offri aiuto quando mi vede studiare" (on/off). Config: `study` in `config.json`.
 

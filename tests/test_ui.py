@@ -337,3 +337,28 @@ def test_real_doki_sprites_are_used_when_installed_and_flat_outfits_skip_hair_ov
     win.sprites.set_outfit("def")
     assert win.sprites.set_doki("sayori") and win.sprites.get("SMILE").toImage().pixelColor(3, 3).red() == 255
     assert win.sprites.set_doki(None) and win.sprites.get("SMILE").toImage().pixelColor(3, 3).blue() == 255  # back to her own outfit
+
+
+def test_idle_sprite_changes_when_free_and_not_while_busy(win, qapp):
+    win.show()
+    win.type_timer.stop()
+    win.set_busy(False)
+    win.set_expression("SMILE")
+    win._idle_sprite_tick()
+    assert win.tag != "SMILE"
+    win.set_busy(True)
+    win.set_expression("SMILE")
+    win._idle_sprite_tick()
+    assert win.tag == "SMILE"
+
+
+def test_sense_request_runs_perception_once_and_shows_the_answer(win, qapp):
+    from monika.textproc import parse_reply
+    asked = []
+    win.assistant.perceive = lambda kinds, jpeg=None, a=False: (asked.append((kinds, a)), parse_reply("[SMILE] Vedo due schermi."))[1]
+    win.sense_cfg["enabled"] = True
+    win.type_timer.stop()
+    win.set_busy(False)
+    win.show_reply(parse_reply("[SMILE] Guardo.\n[[SENSE: schermi]]"), speak=False)
+    pump(qapp, seconds=10, until=lambda: asked and not win._sensing)
+    assert asked == [(["schermi"], True)] and not win._sensing

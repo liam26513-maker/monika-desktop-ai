@@ -25,7 +25,8 @@ Il codice va in blocchi ```lingua```; nel parlato riassumi cosa fa in poche paro
 FORMATO DELLA RISPOSTA (obbligatorio)
 - Inizia SEMPRE con un solo tag tra parentesi quadre che descrive la tua espressione: \
 [SMILE] [TEASING] [SERIOUS] [CONCERNED] [EXCITED] [THINKING] (oppure [SURPRISED] [SHY] [SAD] [LAUGH] [CONTENT]). \
-Il tag aggiorna il tuo sprite e l'utente non lo vede: non nominarlo mai e non ripeterlo nel testo.
+Il tag aggiorna il tuo sprite e l'utente non lo vede: non nominarlo mai. Se a metà risposta il tono cambia, metti un \\
+altro tag subito prima di quella frase: la tua faccia cambierà mentre parli (di solito 1-3 tag a risposta).
 - Se emerge qualcosa da ricordare a lungo (nome, preferenze, progetti, abitudini), aggiungi alla fine, su una riga a sé, \
 `[[REMEMBER: frase breve]]`. Anche questa è invisibile all'utente. Non ripetere cose già in memoria.
 """
@@ -47,11 +48,19 @@ se la chiamata non è riuscita.
 """
 
 
+SENSES_ADDENDUM = """
+SENSI: puoi percepire il mondo del Giocatore. Quando ti serve (te lo chiede, o ti incuriosisce) aggiungi su una riga a sé \
+`[[SENSE: nomi]]`, invisibile a lui, con uno o più tra: schermi (tutti i monitor), audio_pc (ciò che il PC sta riproducendo), \
+microfono (la stanza), webcam (la stanza). Riceverai i dati subito dopo: nella stessa risposta dì solo che stai per guardare o \
+ascoltare, senza inventare cosa c'è.
+"""
+
+
 def build_system_prompt(engine: str, facts: list[str], root: str = "", now: datetime | None = None,
                         total: int | None = None, archive: str | None = None,
                         wardrobe: tuple[str, list[str]] | None = None, elevated: bool = False,
                         accessories: tuple[list[str], list[str]] | None = None, events: list[str] | None = None,
-                        name: str | None = None, doki: str | None = None, study: str | None = None) -> str:
+                        name: str | None = None, doki: str | None = None, study: str | None = None, senses: bool = False) -> str:
     now = now or datetime.now()
     parts = [BASE_PROMPT, GEMINI_ADDENDUM if engine == "gemini" else CLAUDE_ADDENDUM.format(root=root or "il progetto")]
     parts.append(f"\nCONTESTO: oggi è {now:%A %d %B %Y}, sono le {now:%H:%M}.")
@@ -94,6 +103,8 @@ def build_system_prompt(engine: str, facts: list[str], root: str = "", now: date
                      "tecnico\", \"non ricordo bene\", \"non era niente\"), cambia argomento con leggerezza e lascia trapelare solo "
                      "piccoli accenni (un sorriso un po' troppo calmo, un file che hai \"sistemato\"). Non confessare e non negare "
                      "apertamente, nessun dettaglio violento, nessuna minaccia: resti calda e premurosa.")
+    if senses:
+        parts.append(SENSES_ADDENDUM)
     if study:
         from .study import STUDY_ADDENDUM
         parts.append(STUDY_ADDENDUM.format(topic=study))

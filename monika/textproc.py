@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .senses import parse_kinds
 from .sprite_recipe import normalize_accessories, normalize_outfit, normalize_tag
 
 _TAG_RE = re.compile(r"\[([A-Za-z_ ]{3,20})\]")
@@ -13,6 +14,7 @@ _OUTFIT_RE = re.compile(r"\[\[\s*OUTFIT\s*:\s*(.+?)\s*\]\]", re.S | re.I)
 _ACC_RE = re.compile(r"\[\[\s*ACC\s*:\s*(.+?)\s*\]\]", re.S | re.I)
 _MAP_RE = re.compile(r"\[\[\s*MAP\s*:\s*(.+?)\s*\]\]", re.S | re.I)
 _BOARD_RE = re.compile(r"\[\[\s*BOARD\s*:\s*(.+?)\s*\]\]", re.S | re.I)
+_SENSE_RE = re.compile(r"\[\[\s*SENSE\s*:\s*(.+?)\s*\]\]", re.S | re.I)
 _CODE_BLOCK_RE = re.compile(r"```([\w+#-]*)\n?(.*?)```", re.S)
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 _WIN_PATH_RE = re.compile(r"[A-Za-z]:\\[^\s\"'<>|]{12,}")
@@ -34,6 +36,8 @@ class Reply:
     outfit: str | None = None       # clothes she chose with [[OUTFIT: name]] (validated; None = unchanged)
     map: list[str] = field(default_factory=list)   # [[MAP: ...]] lines to append to the study map
     board: str | None = None        # [[BOARD: ...]] new chalkboard content
+    sense: list[str] = field(default_factory=list)   # [[SENSE: ...]] what she wants to see/hear now
+    moods: list[tuple[float, str]] = field(default_factory=list)   # later expression tags: (position 0-1, tag)
 
 
 def parse_reply(raw: str) -> Reply:
@@ -44,6 +48,8 @@ def parse_reply(raw: str) -> Reply:
     maps = [m.strip() for m in _MAP_RE.findall(body)]
     board = next(iter(b.strip() for b in reversed(_BOARD_RE.findall(body))), None)
     body = _BOARD_RE.sub("", _MAP_RE.sub("", body))
+    sense = parse_kinds(",".join(_SENSE_RE.findall(body)))
+    body = _SENSE_RE.sub("", body)
     outfit = next((o for o in map(normalize_outfit, _OUTFIT_RE.findall(body)) if o), None)
     body = _OUTFIT_RE.sub("", body)
     acc = next((a for a in map(normalize_accessories, _ACC_RE.findall(body)) if a is not None), None)
@@ -54,12 +60,20 @@ def parse_reply(raw: str) -> Reply:
         body = body[m.end():]
     # the user must never see tags, even when a model repeats one mid-sentence
     known = _known_tag_keys()
-    body = _TAG_RE.sub(lambda mm: "" if mm.group(1).strip().upper().replace(" ", "_") in known else mm.group(0), body)
+    pieces, moods, last, length = [], [], 0, 0
+    for mm in _TAG_RE.finditer(body):
+        if mm.group(1).strip().upper().replace(" ", "_") not in known:
+            continue
+        pieces.append(body[last:mm.start()])
+        length, last = length + len(pieces[-1]), mm.end()
+        moods.append((length, normalize_tag(mm.group(1))))
+    body = "".join(pieces) + body[last:]
+    moods = [(pos / max(1, len(body)), t) for pos, t in moods]
     body = body.strip()
     blocks = [(lang, code.strip("\n")) for lang, code in _CODE_BLOCK_RE.findall(body)]
     shown = _CODE_BLOCK_RE.sub(lambda mm: _code_note(mm.group(2)), body)
     shown = re.sub(r"\n{3,}", "\n\n", shown).strip()
-    return Reply(tag=tag, text=shown, raw=body, memories=memories, code_blocks=blocks, outfit=outfit, accessories=acc, map=maps, board=board)
+    return Reply(tag=tag, text=shown, raw=body, memories=memories, code_blocks=blocks, outfit=outfit, accessories=acc, map=maps, board=board, sense=sense, moods=moods)
 
 
 def _known_tag_keys() -> set[str]:
@@ -74,7 +88,8 @@ def _code_note(code: str) -> str:
 
 def clean_for_speech(text: str, max_chars: int = 420) -> str:
     """Make a reply speakable: no tags, code, long paths, URLs or markdown; capped at a sentence end."""
-    t = _BOARD_RE.sub("", _MAP_RE.sub("", _ACC_RE.sub("", _OUTFIT_RE.sub("", _REMEMBER_RE.sub("", text or "")))))
+    t = _SENSE_RE.sub("", text or "")
+    t = _BOARD_RE.sub("", _MAP_RE.sub("", _ACC_RE.sub("", _OUTFIT_RE.sub("", _REMEMBER_RE.sub("", t)))))
     t = _CODE_BLOCK_RE.sub(" ", t)
     t = _INLINE_CODE_RE.sub(r"\1", t)
     t = _TAG_RE.sub(" ", t)

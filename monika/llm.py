@@ -62,11 +62,13 @@ class GeminiClient:
         self.down_until = time.time() + self.cooldown
         raise RuntimeError(f"Gemini non disponibile: {last}")
 
-    def chat(self, system: str, history: list[dict], user_text: str, images: list[bytes] | None = None, **_) -> str:
+    def chat(self, system: str, history: list[dict], user_text: str, images: list[bytes] | None = None,
+             audio: list[bytes] | None = None, **_) -> str:
         t = self._genai_types
         contents = [t.Content(role="user" if m["role"] == "user" else "model", parts=[t.Part(text=m["text"])])
                     for m in history]
-        parts = [t.Part.from_bytes(data=i, mime_type="image/jpeg") for i in images or []] + [t.Part(text=user_text)]
+        parts = [t.Part.from_bytes(data=i, mime_type="image/jpeg") for i in images or []]
+        parts += [t.Part.from_bytes(data=a, mime_type="audio/wav") for a in audio or []] + [t.Part(text=user_text)]
         contents.append(t.Content(role="user", parts=parts))
         return self._generate(self.models, contents,
                               lambda th: self._config(system, self.max_tokens, self.temperature, th))
