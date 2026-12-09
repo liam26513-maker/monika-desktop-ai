@@ -20,6 +20,9 @@ def _stems(text: str) -> set[str]:
     return {w[:5] for w in _WORD.findall(text.lower())}
 
 
+from .textproc import strip_stray_backslashes
+
+
 class Memory:
     def __init__(self, path: Path, history_turns: int = 24, max_facts: int = 0, vault: Path | None = None):
         """max_facts=0 means unlimited. vault: a folder of plain Markdown (open it with Obsidian): Fatti.md holds the
@@ -144,6 +147,7 @@ class Memory:
             recent = self.messages[-self.history_turns * 2:]
         out: list[dict] = []
         for m in recent:
+            m = {**m, "text": strip_stray_backslashes(m["text"])}   # old replies carry stray "\\": do not let her imitate them
             if out and out[-1]["role"] == m["role"]:
                 out[-1] = {"role": m["role"], "text": out[-1]["text"] + "\n" + m["text"]}
             else:

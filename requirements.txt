@@ -11,3 +11,4 @@ scipy>=1.11
 soundfile>=0.12
 pywin32>=306; sys_platform == "win32"
 PyAudioWPatch>=0.2.12; sys_platform == "win32"
+segno>=1.6

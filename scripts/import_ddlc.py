@@ -56,6 +56,18 @@ def main() -> None:
             im.crop(box).save(d / f"{k}.png")
         print("OK:", out, len(frames), "frames")
 
+    # Phone: Monika's chibi stickers from the poem game, doubled in size. _1 = calm, _2 = waving, mouth open.
+    calm, wave = ("SMILE", "CONTENT", "SHY", "THINKING", "SERIOUS", "CONCERNED", "SAD"), ("EXCITED", "LAUGH", "TEASING", "SURPRISED")
+    s1, s2 = (Image.open(tmp / "gui" / "poemgame" / f"m_sticker_{n}.png").convert("RGBA") for n in (1, 2))
+    d = ROOT / "assets" / "sprites_phone"
+    d.mkdir(parents=True, exist_ok=True)
+    big = lambda im: im.resize((im.width * 2, im.height * 2), Image.LANCZOS)
+    for names, (a, b) in ((calm, (s1, s2)), (wave, (s2, s1))):
+        for n in names:
+            big(a).save(d / f"{n}.png")
+            big(b).save(d / f"{n}_talk.png")
+    print("OK: sprites_phone", len(list(d.glob("*.png"))), "frames")
+
 
 if __name__ == "__main__":
     main()

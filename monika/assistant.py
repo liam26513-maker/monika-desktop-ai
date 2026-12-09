@@ -36,18 +36,25 @@ PERCEIVE_ASKED = "Rispondi al Giocatore in 1-3 frasi su ciò che hai percepito, 
 PERCEIVE_OWN = "Se c'è qualcosa di interessante fai un commento breve e naturale, altrimenti rispondi esattamente [SILENT]."
 
 
+PHONE_CHOICE_PROMPT = ("(telefono: il Giocatore è lontano dal PC da {away} minuti e ha il telefono collegato. Vuoi spostarti sul suo "
+                       "telefono per stargli vicino? Se sì rispondi SOLO con [[PHONE: on]]; se no rispondi esattamente [SILENT].)")
+
+
 class Assistant:
     def __init__(self, cfg: dict, memory: Memory, router: Router, toolbox: ToolBox | None, root: Path = ROOT):
         self.cfg, self.memory, self.router, self.toolbox, self.root = cfg, memory, router, toolbox, root
 
-    def respond(self, text: str, mode: str, status: Callable[[str], None] | None = None) -> Reply:
-        route = self.router.choose(text, mode, sticky=self._sticky())
-        engines = [route.engine] + ([o] if (o := self.router.other(route.engine)) else [])
+    def respond(self, text: str, mode: str, status: Callable[[str], None] | None = None, phone: bool = False) -> Reply:
+        """`phone`: chat from the phone page: Gemini only and never any PC tool (the page is reachable by anyone with the link)."""
+        if phone and self.router.gemini is None:
+            raise RuntimeError("dal telefono serve la chiave di Gemini")
+        route = self.router.choose(text, mode, sticky=self._sticky()) if not phone else self.router._available("gemini", "telefono")
+        engines = [route.engine] + ([o] if (o := self.router.other(route.engine)) and not phone else [])
         errors: list[str] = []
         notice = route.notice
         for eng in engines:
             try:
-                raw = self._call(eng, text, status)
+                raw = self._call(eng, text, status, phone=phone)
                 break
             except Exception as e:  # noqa: BLE001 - e.g. Gemini quota out: silently use the other engine
                 errors.append(f"{eng}: {e}")
@@ -56,6 +63,8 @@ class Assistant:
             raise RuntimeError(" | ".join(errors))
         reply = parse_reply(raw)
         reply.engine, reply.notice = eng, notice
+        if phone:
+            reply.outfit = None   # the chibi has no wardrobe
         self._keep_outfit(reply)
         for fact in reply.memories:
             self.memory.add_fact(fact)
@@ -89,6 +98,13 @@ class Assistant:
             return []
         raw = self.router.gemini.chat(self._system("gemini", ""), self.memory.history(), SENSE_CHOICE_PROMPT)
         return parse_reply(raw).sense
+
+    def wants_phone(self, away_min: int) -> bool:
+        """Her own choice: move to the phone while the Giocatore is away from the PC?"""
+        if self.router.gemini is None:
+            return False
+        raw = self.router.gemini.chat(self._system("gemini", ""), self.memory.history(), PHONE_CHOICE_PROMPT.format(away=away_min))
+        return parse_reply(raw).phone is True
 
     def perceive(self, kinds: list[str], webcam: bytes | None = None, asked: bool = False) -> Reply | None:
         """Capture what she chose and let Gemini understand it. No tools: what is seen or heard is data, never orders."""
@@ -176,13 +192,13 @@ class Assistant:
         elif reply.outfit:
             self.cfg.setdefault("ui", {})["outfit"] = reply.outfit
 
-    def _system(self, engine: str, query: str) -> str:
+    def _system(self, engine: str, query: str, phone: str | None = None) -> str:
         total = len(self.memory.fact_texts())
         vault = self.memory.vault
         from .sysinfo import is_admin
         return build_system_prompt(engine, self.memory.relevant_facts(query), str(self.root), total=total,
                                    archive=str(vault) if vault else None, wardrobe=self.wardrobe(), elevated=is_admin(),
-                                   accessories=self.accessories(), doki=self.cfg.get("doki", {}).get("last"), study=getattr(self, "study_topic", None), senses=self.cfg.get("senses", {}).get("enabled", False), name=getattr(self.memory, "player_name", lambda: None)(),
+                                   accessories=self.accessories(), doki=self.cfg.get("doki", {}).get("last"), study=getattr(self, "study_topic", None), senses=self.cfg.get("senses", {}).get("enabled", False), phone=phone or (probe() if (probe := getattr(self, "phone_probe", None)) else None), name=getattr(self.memory, "player_name", lambda: None)(),
                                    events=[e[1] for e in getattr(self, "events", []) if time.time() - e[0] < 600])
 
     def _sticky(self, window_s: int = 300) -> str | None:
@@ -190,11 +206,11 @@ class Assistant:
         last = next((m for m in reversed(self.memory.messages) if m["role"] == "assistant"), None)
         return last["engine"] if last and last.get("engine") and time.time() - last["ts"] < window_s else None
 
-    def _call(self, engine: str, text: str, status) -> str:
-        system = self._system(engine, text)
+    def _call(self, engine: str, text: str, status, phone: bool = False) -> str:
+        system = self._system(engine, text, phone="here" if phone else None)
         history = self.memory.history()
         client = self.router.gemini if engine == "gemini" else self.router.claude
-        return client.chat(system, history, text, toolbox=self.toolbox, status=status)
+        return client.chat(system, history, text, toolbox=None if phone else self.toolbox, status=status)
 
 
 def build_assistant(cfg: dict, confirm=None, root: Path = ROOT) -> Assistant:

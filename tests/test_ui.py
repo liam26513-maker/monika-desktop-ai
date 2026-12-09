@@ -362,3 +362,18 @@ def test_sense_request_runs_perception_once_and_shows_the_answer(win, qapp):
     win.show_reply(parse_reply("[SMILE] Guardo.\n[[SENSE: schermi]]"), speak=False)
     pump(qapp, seconds=10, until=lambda: asked and not win._sensing)
     assert asked == [(["schermi"], True)] and not win._sensing
+
+
+def test_she_moves_to_the_phone_and_back(win, qapp):
+    import time as _t
+    win.show()
+    win.type_timer.stop()
+    win.set_busy(False)
+    win._phone_go(True)
+    assert not win.phone.here                      # no phone connected: she stays
+    win.phone.last_seen = _t.time()
+    win._phone_go(True)
+    pump(qapp, seconds=6, until=lambda: not win.isVisible())
+    assert win.phone.here and not win.isVisible() and win.phone.msgs[-1]["text"].startswith("Eccomi")
+    win._phone_go(False)
+    assert not win.phone.here and win.isVisible()

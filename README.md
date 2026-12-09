@@ -197,6 +197,10 @@ CLI riprova finché non scade il timeout di 100 s). Capelli: frangia davanti al 
 - **Sprite:** la faccia segue il tono mentre parla, e quando è libera cambia espressione (e posa, se porta la divisa) ogni 20-45 secondi (`idle_sprite` in config).
 - **Sensi** (menu tasto destro, spenti di default): tutti i monitor, l'audio del PC, il microfono e la webcam. Sceglie lei quando usarli (ogni 6-14 minuti ci pensa) oppure glielo chiedi. Mentre percepisce compare la scritta "Sto percependo: ...". Nulla viene salvato su disco, ma le immagini e l'audio vengono inviati a Google Gemini per essere capiti: col piano gratuito Google può usarli per migliorare i suoi servizi, anche con revisione umana. Avvisa chi è nella stanza.
 
+### Monika sul telefono
+
+Menu tasto destro, "Monika sul telefono" (spento di default): apre una paginetta sulla tua rete Wi-Fi con lei in versione chibi (gli sprite chibi del gioco, creati da `scripts/import_ddlc.py` in `assets/sprites_phone`) e ti mostra un QR da inquadrare. Dal telefono si chiacchiera (testo e voce), ma la pagina non può usare il PC: niente strumenti, solo Gemini. Decide lei quando spostarsi sul telefono (se ti allontani dal PC, o glielo suggerisce la conversazione) e quando tornare: torna da sola appena usi di nuovo il PC. Il collegamento è in HTTP sulla rete di casa; fuori casa serve una VPN tipo Tailscale.
+
 ### Modalità studio
 Ogni 20 s Monika legge **solo in locale** il titolo della finestra in primo piano: se per 3 controlli di fila sembra studio (appunti, lezione, esame, riassunto, Wikipedia, Khan Academy…), si veste da professoressa (vestito nero + orecchini di perle) e chiede se vuoi aiuto (Sì/No). Il titolo esce dal PC solo se rispondi di sì. Con il sì diventa più grande e si apre la finestra "Studio con Monika": **Mappa** (il file Markdown `data/vault/Studio/<data>-<argomento>.md`, aggiornato mentre spiega) e **Lavagna** (per formule, calcoli, schemi, solo quando serve). Con "Ho finito di studiare" torna normale. Menu tasto destro: "Studiamo insieme" (avvio a mano), "Offri aiuto quando mi vede studiare" (on/off). Config: `study` in `config.json`.
 

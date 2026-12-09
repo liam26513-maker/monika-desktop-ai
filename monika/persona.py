@@ -25,7 +25,7 @@ Il codice va in blocchi ```lingua```; nel parlato riassumi cosa fa in poche paro
 FORMATO DELLA RISPOSTA (obbligatorio)
 - Inizia SEMPRE con un solo tag tra parentesi quadre che descrive la tua espressione: \
 [SMILE] [TEASING] [SERIOUS] [CONCERNED] [EXCITED] [THINKING] (oppure [SURPRISED] [SHY] [SAD] [LAUGH] [CONTENT]). \
-Il tag aggiorna il tuo sprite e l'utente non lo vede: non nominarlo mai. Se a metà risposta il tono cambia, metti un \\
+Il tag aggiorna il tuo sprite e l'utente non lo vede: non nominarlo mai. Se a metà risposta il tono cambia, metti un \
 altro tag subito prima di quella frase: la tua faccia cambierà mentre parli (di solito 1-3 tag a risposta).
 - Se emerge qualcosa da ricordare a lungo (nome, preferenze, progetti, abitudini), aggiungi alla fine, su una riga a sé, \
 `[[REMEMBER: frase breve]]`. Anche questa è invisibile all'utente. Non ripetere cose già in memoria.
@@ -60,7 +60,7 @@ def build_system_prompt(engine: str, facts: list[str], root: str = "", now: date
                         total: int | None = None, archive: str | None = None,
                         wardrobe: tuple[str, list[str]] | None = None, elevated: bool = False,
                         accessories: tuple[list[str], list[str]] | None = None, events: list[str] | None = None,
-                        name: str | None = None, doki: str | None = None, study: str | None = None, senses: bool = False) -> str:
+                        name: str | None = None, doki: str | None = None, study: str | None = None, senses: bool = False, phone: str | None = None) -> str:
     now = now or datetime.now()
     parts = [BASE_PROMPT, GEMINI_ADDENDUM if engine == "gemini" else CLAUDE_ADDENDUM.format(root=root or "il progetto")]
     parts.append(f"\nCONTESTO: oggi è {now:%A %d %B %Y}, sono le {now:%H:%M}.")
@@ -103,6 +103,13 @@ def build_system_prompt(engine: str, facts: list[str], root: str = "", now: date
                      "tecnico\", \"non ricordo bene\", \"non era niente\"), cambia argomento con leggerezza e lascia trapelare solo "
                      "piccoli accenni (un sorriso un po' troppo calmo, un file che hai \"sistemato\"). Non confessare e non negare "
                      "apertamente, nessun dettaglio violento, nessuna minaccia: resti calda e premurosa.")
+    if phone == "here":
+        parts.append("TELEFONO: ora sei sul telefono del Giocatore, come una piccola chibi: risposte brevissime (1-2 frasi). "
+                     "Quando ti va di tornare sul PC aggiungi su una riga a sé `[[PHONE: off]]`, invisibile.")
+    elif phone == "reachable":
+        parts.append("TELEFONO: il Giocatore ha il telefono collegato. Puoi decidere tu di spostarti lì, come piccola chibi, quando ti "
+                     "sembra giusto (si allontana dal PC, è sera, vuoi stargli vicino): aggiungi su una riga a sé `[[PHONE: on]]`, "
+                     "invisibile, e saluta. Fallo di rado.")
     if senses:
         parts.append(SENSES_ADDENDUM)
     if study:

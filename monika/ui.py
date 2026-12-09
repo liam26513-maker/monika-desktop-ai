@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, 
                                QMessageBox, QPushButton, QSystemTrayIcon, QTabWidget, QTextBrowser, QTextEdit,
                                QToolButton, QVBoxLayout, QWidget)
 
-from . import autostart, dokis, senses, study
+from . import autostart, dokis, phone, senses, study
 from .config import save_user_setting
 from . import sysinfo
 from .initiative import Initiative
@@ -226,6 +226,10 @@ class _Restart(QObject):
     go = Signal()
 
 
+class _PhoneBridge(QObject):
+    replied = Signal(object)   # a phone chat reply, handed from the server thread to the UI thread
+
+
 class ChatWorker(QThread):
     done = Signal(object)
     failed = Signal(str)
@@ -433,6 +437,14 @@ class MonikaWindow(QWidget):
         self.idle_cfg = {"enabled": True, "min_s": 20, "max_s": 45, **cfg.get("idle_sprite", {})}
         self.idle_sprite_timer = QTimer(self, singleShot=True, timeout=self._idle_sprite_tick)
         self._schedule_idle_sprite()
+        self.phone_bridge = _PhoneBridge(self)
+        self.phone_bridge.replied.connect(lambda r: r.phone is not None and self._phone_go(r.phone))
+        self.phone = phone.Phone(root, self._phone_say, cfg=cfg.get("phone"))
+        self.assistant.phone_probe = lambda: (("here" if self.phone.here else "reachable")
+                                              if self.phone.httpd and self.phone.connected() else None)
+        self._phone_ask_at = 0.0
+        if self.phone.cfg["enabled"]:
+            self._phone_start()
         self.touch = Touch(cfg.get("touch", {}))
         self._typing_reaction, self._moods = False, []
         self._rest_tag, self._restore_at, self._press_at, self._hit, self._hit_key = DEFAULT_EXPRESSION, 0.0, None, None, None
@@ -520,6 +532,7 @@ class MonikaWindow(QWidget):
         self.tray = QSystemTrayIcon(QIcon(self.sprites.get("SMILE").scaledToHeight(64, Qt.SmoothTransformation)), self)
         menu = QMenu()
         menu.addAction("Mostra / nascondi", self._toggle_visible)
+        menu.addAction("Riporta Monika qui dal telefono", lambda: self._phone_go(False))
         menu.addAction("Esci", QApplication.instance().quit)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(lambda r: self._toggle_visible() if r == QSystemTrayIcon.Trigger else None)
@@ -708,11 +721,94 @@ class MonikaWindow(QWidget):
         if not self._free():
             return
         from .sprite_recipe import LOCAL_OUTFITS
-        uniform = [o for o in ("def", *LOCAL_OUTFITS) if (self.sprites.root / o).is_dir()]
-        if self.sprites.outfit in uniform and len(uniform) > 1 and random.random() < 0.5:
-            # same school uniform, another pose; not saved: her chosen outfit comes back at the next start
-            self.sprites.set_outfit(random.choice([o for o in uniform if o != self.sprites.outfit]))
+        own = self.cfg.get("ui", {}).get("outfit", "def")   # the outfit she chose: never overwritten by these changes
+        poses = [o for o in dict.fromkeys((own, *LOCAL_OUTFITS)) if (self.sprites.root / o).is_dir()]
+        if len(poses) > 1 and random.random() < 0.6:
+            self.sprites.set_outfit(random.choice([o for o in poses if o != self.sprites.outfit]))
         self.set_expression(random.choice([t for t in ("SMILE", "CONTENT", "TEASING", "THINKING", "SHY", "EXCITED") if t != self.tag]))
+
+    # ---- phone ----------------------------------------------------------------------------------
+    def _phone_start(self) -> None:
+        try:
+            self.phone.start()
+        except OSError as e:   # port busy
+            self.phone.cfg["enabled"] = False
+            self.say(f"[CONCERNED] Non riesco ad aprire la porta per il telefono ({e.strerror or e}).", speak=False)
+
+    def _phone_say(self, text: str) -> dict:
+        """Server thread: a chat line typed on the phone. Gemini only, no PC tools."""
+        r = self.assistant.respond(text, "calm", phone=True)
+        audio = None if self.muted else self.speaker.speak(r.raw or r.text)
+        self.phone_bridge.replied.emit(r)
+        return {"tag": r.tag, "text": r.text, "audio": audio}
+
+    def _phone_tick(self, idle: float) -> None:
+        if not (self.phone.httpd and self.phone.connected()):
+            return
+        if self.phone.here and idle < 45:
+            self._phone_go(False)      # the Giocatore is back at the PC: so is she
+        elif (not self.phone.here and idle >= 600 and not self._doki and not self._study
+              and time.time() - self._phone_ask_at > 3600):
+            self._phone_ask_at = time.time()
+            w = SenseWorker(lambda: self.assistant.wants_phone(int(idle // 60)))
+            w.done.connect(lambda yes: yes and self._phone_go(True))
+            self._keep(w)
+            w.start()
+
+    def _phone_go(self, on: bool) -> None:
+        if on == self.phone.here or (on and not self.phone.connected()):
+            return
+        self.phone.here = on
+        if on:
+            self.phone.push("EXCITED", "Eccomi! Mi sono spostata sul tuo telefono.")
+            self._when_quiet(self.hide)
+        else:
+            self.phone.push("SMILE", "Torno sul PC. Se mi scrivi da qui ti rispondo comunque.")
+            self.show()
+            self.raise_()
+            self.say("[SMILE] Eccomi di nuovo qui sul PC!")
+
+    def _when_quiet(self, fn) -> None:
+        """Run fn once she has finished speaking (a moment after, so the last words can be read)."""
+        if self._speaking() or self.busy:
+            QTimer.singleShot(500, lambda: self._when_quiet(fn))
+        else:
+            QTimer.singleShot(1500, fn)
+
+    def _set_phone(self, on: bool) -> None:
+        self.phone.cfg["enabled"] = on
+        save_user_setting(["phone", "enabled"], on, self.root)
+        if on:
+            self._phone_start()
+            self._phone_qr()
+        else:
+            self.phone.stop()
+            self.show()
+
+    def _phone_qr(self) -> None:
+        import io
+
+        import segno
+        from PySide6.QtWidgets import QDialog, QVBoxLayout
+        if not self.phone.httpd:
+            return
+        buf = io.BytesIO()
+        segno.make(self.phone.url()).save(buf, kind="png", scale=6, border=2)
+        pm = QPixmap()
+        pm.loadFromData(buf.getvalue())
+        d = QDialog(self)
+        d.setWindowTitle("Monika sul telefono")
+        lay = QVBoxLayout(d)
+        qr = self._label("", "qr")
+        qr.setPixmap(pm)
+        lay.addWidget(qr)
+        url = self._label(self.phone.url(), "url")
+        url.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(url)
+        lay.addWidget(self._label("Inquadra il codice col telefono (stessa rete Wi-Fi del PC) o scrivi l'indirizzo. Chi ha questo "
+                                  "indirizzo può chiacchierare con lei, ma non può usare il PC. La prima volta Windows può "
+                                  "chiedere di consentire l'accesso alla rete: scegli 'Reti private'.", "note"))
+        d.exec()
 
     # ---- senses ---------------------------------------------------------------------------------
     def _schedule_sense(self) -> None:
@@ -967,6 +1063,7 @@ class MonikaWindow(QWidget):
 
     def _initiative_tick(self) -> None:
         idle = sysinfo.idle_seconds()
+        self._phone_tick(idle)
         if idle >= 300:
             self._active_since = time.time()   # a real break resets the "working for N minutes" clock
         msgs = self.assistant.memory.messages
@@ -1005,6 +1102,7 @@ class MonikaWindow(QWidget):
         """Called on app quit: don't leave worker threads blocked on a confirmation or the network."""
         self.confirm.cancel_all()
         self.player.stop()
+        self.phone.stop()
         for w in self._workers:
             if w.isRunning() and not w.wait(3000):
                 w.terminate()   # process is exiting anyway
@@ -1072,6 +1170,11 @@ class MonikaWindow(QWidget):
         tch = QAction("Reagisce al mouse (carezze e colpetti)", m, checkable=True, checked=self.touch.enabled)
         tch.toggled.connect(self._set_touch)
         m.addAction(tch)
+        ph = QAction("Monika sul telefono (chibi, decide lei)", m, checkable=True, checked=self.phone.cfg["enabled"])
+        ph.toggled.connect(self._set_phone)
+        m.addAction(ph)
+        if self.phone.httpd:
+            m.addAction("Mostra il QR del telefono", self._phone_qr)
         sn = QAction("Sensi: schermi, audio, microfono e webcam (decide lei)", m, checkable=True, checked=self.sense_cfg["enabled"])
         sn.toggled.connect(self._set_senses)
         m.addAction(sn)
