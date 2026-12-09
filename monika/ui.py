@@ -793,22 +793,27 @@ class MonikaWindow(QWidget):
         if not self.phone.httpd:
             return
         buf = io.BytesIO()
-        segno.make(self.phone.url()).save(buf, kind="png", scale=6, border=2)
+        segno.make(self.phone.url()).save(buf, kind="png", scale=6, border=4)   # scanners need a wide light margin
         pm = QPixmap()
         pm.loadFromData(buf.getvalue())
-        d = QDialog(self)
+        if getattr(self, "_qr_dialog", None):
+            self._qr_dialog.close()
+        d = self._qr_dialog = QDialog(self)   # NOT modal: a modal box left open froze her
+        d.setAttribute(Qt.WA_DeleteOnClose)
         d.setWindowTitle("Monika sul telefono")
         lay = QVBoxLayout(d)
         qr = self._label("", "qr")
         qr.setPixmap(pm)
         lay.addWidget(qr)
-        url = self._label(self.phone.url(), "url")
+        others = [a for a in phone.addresses() if a != phone.lan_ip()]
+        url = self._label("\n".join([self.phone.url()] + [self.phone.url(a) for a in others]), "url")
         url.setTextInteractionFlags(Qt.TextSelectableByMouse)
         lay.addWidget(url)
         lay.addWidget(self._label("Inquadra il codice col telefono (stessa rete Wi-Fi del PC) o scrivi l'indirizzo. Chi ha questo "
                                   "indirizzo può chiacchierare con lei, ma non può usare il PC. La prima volta Windows può "
-                                  "chiedere di consentire l'accesso alla rete: scegli 'Reti private'.", "note"))
-        d.exec()
+                                  "chiedere di consentire l'accesso alla rete: scegli 'Reti private'. Se il QR non si apre, prova gli altri "
+                                  "indirizzi sotto, oppure scrivili a mano nel browser del telefono.", "note"))
+        d.show()
 
     # ---- senses ---------------------------------------------------------------------------------
     def _schedule_sense(self) -> None:

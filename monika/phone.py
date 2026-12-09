@@ -57,6 +57,16 @@ def lan_ip() -> str:
         return "127.0.0.1"
 
 
+def addresses() -> list[str]:
+    """Every IPv4 address of this PC worth trying from the phone, the default-route one first."""
+    out = [lan_ip()]
+    try:
+        out += [i[4][0] for i in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+    except OSError:
+        pass
+    return [a for a in dict.fromkeys(out) if not a.startswith(("127.", "169.254."))]
+
+
 class Phone:
     def __init__(self, root: Path, say, sprites: Path | None = None, cfg: dict | None = None):
         """`say(text)` runs on a server thread and returns {"tag", "text", "audio": Path|None}."""
@@ -78,8 +88,8 @@ class Phone:
     def port(self) -> int:
         return self.httpd.server_address[1] if self.httpd else int(self.cfg["port"])
 
-    def url(self) -> str:
-        return f"http://{lan_ip()}:{self.port}/?t={self.token}"
+    def url(self, ip: str | None = None) -> str:
+        return f"http://{ip or lan_ip()}:{self.port}/?t={self.token}"
 
     def connected(self) -> bool:
         return time.time() - self.last_seen < SEEN_S

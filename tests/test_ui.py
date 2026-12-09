@@ -377,3 +377,14 @@ def test_she_moves_to_the_phone_and_back(win, qapp):
     assert win.phone.here and not win.isVisible() and win.phone.msgs[-1]["text"].startswith("Eccomi")
     win._phone_go(False)
     assert not win.phone.here and win.isVisible()
+
+
+def test_phone_qr_window_does_not_block_her(win, qapp):
+    win.phone.cfg["port"] = 0
+    win.phone.start()
+    try:
+        win._phone_qr()
+        assert win._qr_dialog.isVisible() and not win._qr_dialog.isModal()
+        win._qr_dialog.close()
+    finally:
+        win.phone.stop()
