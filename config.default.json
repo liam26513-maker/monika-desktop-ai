@@ -32,5 +32,6 @@
   "watch": {"interval_s": 45, "min_change": 6},
   "senses": {"enabled": false, "min_min": 6, "max_min": 14, "listen_s": 12},
   "phone": {"enabled": false, "port": 8765},
+  "pdf": {"folder": "", "email_to": "", "smtp_user": ""},
   "idle_sprite": {"enabled": true, "min_s": 20, "max_s": 45}
 }

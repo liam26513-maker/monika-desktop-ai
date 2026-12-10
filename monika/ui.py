@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, 
                                QMessageBox, QPushButton, QSystemTrayIcon, QTabWidget, QTextBrowser, QTextEdit,
                                QToolButton, QVBoxLayout, QWidget)
 
-from . import autostart, dokis, phone, senses, study
+from . import autostart, dokis, pdfout, phone, senses, study
 from .config import save_user_setting
 from . import sysinfo
 from .initiative import Initiative
@@ -1064,6 +1064,33 @@ class MonikaWindow(QWidget):
             self._board.set_map(self._study["path"].read_text(encoding="utf-8"))
         if reply.board is not None:
             self._board.set_board(reply.board)
+        for what, by_mail in reply.pdf:
+            self._pdf(what, by_mail)
+
+    def _pdf(self, what: str, by_mail: bool) -> None:
+        text = self._study["path"].read_text(encoding="utf-8") if what == "mappa" else self._board.board.toPlainText()
+        if not text.strip():
+            return self.say(f"[CONCERNED] La {what} è ancora vuota, non c'è niente da mettere nel PDF.", speak=False)
+        cfg = {**pdfout.DEFAULTS, **self.cfg.get("pdf", {})}
+        folder = Path(cfg["folder"]) if cfg["folder"] else self.root / "data" / "vault" / "Studio" / "PDF"
+        topic, day = self._study["topic"], datetime.now().strftime("%Y-%m-%d")
+
+        def job():
+            files = pdfout.make(what, text, topic, folder, day)
+            return files, (pdfout.mail(list(files), cfg) if by_mail else None)
+
+        def done(res):
+            if res is None:
+                return self.say("[SAD] Non sono riuscita a creare il PDF.", speak=False)
+            (pdf, _), err = res
+            msg = f"Ho salvato il PDF della {what} in {pdf.parent} (con la copia modificabile)."
+            if by_mail:
+                msg += " L'ho mandato anche per email." if not err else f" Per l'email non ci sono riuscita: {err}."
+            self.say("[CONTENT] " + msg, speak=False)
+        w = SenseWorker(job)
+        w.done.connect(done)
+        self._keep(w)
+        w.start()
 
     def _study_end(self) -> None:
         if not self._study:

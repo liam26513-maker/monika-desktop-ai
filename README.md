@@ -197,6 +197,10 @@ CLI riprova finché non scade il timeout di 100 s). Capelli: frangia davanti al 
 - **Sprite:** la faccia segue il tono mentre parla, e quando è libera cambia espressione (e posa, se porta la divisa) ogni 20-45 secondi (`idle_sprite` in config).
 - **Sensi** (menu tasto destro, spenti di default): tutti i monitor, l'audio del PC, il microfono e la webcam. Sceglie lei quando usarli (ogni 6-14 minuti ci pensa) oppure glielo chiedi. Mentre percepisce compare la scritta "Sto percependo: ...". Nulla viene salvato su disco, ma le immagini e l'audio vengono inviati a Google Gemini per essere capiti: col piano gratuito Google può usarli per migliorare i suoi servizi, anche con revisione umana. Avvisa chi è nella stanza.
 
+### PDF di mappa e lavagna
+
+Quando glielo chiedi ("fammi il PDF della mappa", "mandamelo per email") crea il PDF in `data/vault/Studio/PDF` (o nella cartella `pdf.folder` di `config.json`: puntala alla cartella di Google Drive per computer e si sincronizza da sola), insieme alla copia modificabile (`.md` per la mappa, `.txt` per la lavagna). Per l'email metti in `config.json` `pdf.email_to` (il tuo indirizzo Gmail) e nel file `.env` `MONIKA_MAIL_PASSWORD=` con una "password per app" di Google (account Google, Sicurezza, Verifica in due passaggi, Password per le app).
+
 ### Monika sul telefono
 
 Menu tasto destro, "Monika sul telefono" (spento di default): apre una paginetta sulla tua rete Wi-Fi con lei in versione chibi (gli sprite chibi del gioco, creati da `scripts/import_ddlc.py` in `assets/sprites_phone`) e ti mostra un QR da inquadrare. Dal telefono si chiacchiera (testo e voce), ma la pagina non può usare il PC: niente strumenti, solo Gemini. Decide lei quando spostarsi sul telefono (se ti allontani dal PC, o glielo suggerisce la conversazione) e quando tornare: torna da sola appena usi di nuovo il PC. Il collegamento è in HTTP sulla rete di casa; fuori casa serve una VPN tipo Tailscale.

@@ -407,3 +407,13 @@ def test_markdown_block_becomes_the_map_while_studying(win, qapp):
     win._study_apply(parse_reply("[SMILE] Ecco.\n```markdown\n## Nuova\n- x\n```"))
     assert win._study["path"].read_text(encoding="utf-8").startswith("## Nuova")
     win._study_end()
+
+
+def test_pdf_of_the_map_is_made_next_to_an_editable_copy(win, qapp, tmp_path):
+    from monika.textproc import parse_reply
+    win.cfg["pdf"] = {"folder": str(tmp_path)}
+    win._study_apply(parse_reply("[SMILE] Ecco\n[[MAP: ## Uno\n- a]]\n[[PDF: mappa]]"))
+    pump(qapp, seconds=8, until=lambda: any(tmp_path.glob("*.pdf")))
+    pdf = next(tmp_path.glob("*.pdf"))
+    assert pdf.read_bytes()[:4] == b"%PDF" and next(tmp_path.glob("*.md")).read_text(encoding="utf-8").startswith("# ")
+    win._study_end()

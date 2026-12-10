@@ -16,6 +16,7 @@ _MAP_RE = re.compile(r"\[\[\s*MAP\s*:\s*(.+?)\s*\]\]", re.S | re.I)
 _BOARD_RE = re.compile(r"\[\[\s*BOARD\s*:\s*(.*?)\s*\]\]", re.S | re.I)   # empty = wipe the board
 _MAPSET_RE = re.compile(r"\[\[\s*MAPSET\s*:\s*(.+?)\s*\]\]", re.S | re.I)
 _SENSE_RE = re.compile(r"\[\[\s*SENSE\s*:\s*(.+?)\s*\]\]", re.S | re.I)
+_PDF_RE = re.compile(r"\[\[\s*PDF\s*:\s*(mappa|lavagna)\s*(?:,\s*(email|mail))?\s*\]\]", re.I)
 _PHONE_RE = re.compile(r"\[\[\s*PHONE\s*:\s*(on|off)\s*\]\]", re.I)
 _CODE_BLOCK_RE = re.compile(r"```([\w+#-]*)\n?(.*?)```", re.S)
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
@@ -47,6 +48,7 @@ class Reply:
     map: list[str] = field(default_factory=list)   # [[MAP: ...]] lines to append to the study map
     mapset: str | None = None       # [[MAPSET: ...]] the whole map rewritten
     board: str | None = None        # [[BOARD: ...]] new chalkboard content
+    pdf: list[tuple[str, bool]] = field(default_factory=list)   # [[PDF: mappa|lavagna(, email)]] (what, send by email)
     phone: bool | None = None       # [[PHONE: on/off]] she moves to the phone (True), or back to the PC (False)
     sense: list[str] = field(default_factory=list)   # [[SENSE: ...]] what she wants to see/hear now
     moods: list[tuple[float, str]] = field(default_factory=list)   # later expression tags: (position 0-1, tag)
@@ -62,6 +64,8 @@ def parse_reply(raw: str) -> Reply:
     maps = [m.strip() for m in _MAP_RE.findall(body)]
     board = next(iter(b.strip() for b in reversed(_BOARD_RE.findall(body))), None)
     body = _BOARD_RE.sub("", _MAP_RE.sub("", body))
+    pdf = [(w.lower(), bool(e)) for w, e in _PDF_RE.findall(body)]
+    body = _PDF_RE.sub("", body)
     phone = next((m.lower() == "on" for m in reversed(_PHONE_RE.findall(body))), None)
     body = _PHONE_RE.sub("", body)
     sense = parse_kinds(",".join(_SENSE_RE.findall(body)))
@@ -89,7 +93,7 @@ def parse_reply(raw: str) -> Reply:
     blocks = [(lang, code.strip("\n")) for lang, code in _CODE_BLOCK_RE.findall(body)]
     shown = _CODE_BLOCK_RE.sub(lambda mm: _code_note(mm.group(2)), body)
     shown = re.sub(r"\n{3,}", "\n\n", shown).strip()
-    return Reply(tag=tag, text=shown, raw=body, memories=memories, code_blocks=blocks, outfit=outfit, accessories=acc, map=maps, mapset=mapset, board=board, sense=sense, moods=moods, phone=phone)
+    return Reply(tag=tag, text=shown, raw=body, memories=memories, code_blocks=blocks, outfit=outfit, accessories=acc, map=maps, mapset=mapset, board=board, pdf=pdf, sense=sense, moods=moods, phone=phone)
 
 
 def _known_tag_keys() -> set[str]:
@@ -104,7 +108,7 @@ def _code_note(code: str) -> str:
 
 def clean_for_speech(text: str, max_chars: int = 420) -> str:
     """Make a reply speakable: no tags, code, long paths, URLs or markdown; capped at a sentence end."""
-    t = _PHONE_RE.sub("", _SENSE_RE.sub("", text or ""))
+    t = _PDF_RE.sub("", _PHONE_RE.sub("", _SENSE_RE.sub("", text or "")))
     t = _BOARD_RE.sub("", _MAP_RE.sub("", _MAPSET_RE.sub("", _ACC_RE.sub("", _OUTFIT_RE.sub("", _REMEMBER_RE.sub("", t))))))
     t = _CODE_BLOCK_RE.sub(" ", t)
     t = _INLINE_CODE_RE.sub(r"\1", t)
