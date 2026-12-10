@@ -54,9 +54,25 @@ class Reply:
     moods: list[tuple[float, str]] = field(default_factory=list)   # later expression tags: (position 0-1, tag)
 
 
+# she sometimes writes a hidden directive with single brackets, "[ACC: x]": same thing, never to be shown
+_SINGLE_RE = re.compile(r"(?<!\[)\[\s*(REMEMBER|OUTFIT|ACC|MAPSET|MAP|BOARD|PDF|PHONE|SENSE)\s*:([^\[\]]*)\](?!\])", re.I)
+_SILENT_RE = re.compile(r"\[\s*SILENT\s*\]", re.I)
+
+
+def _fix(raw: str) -> str:
+    return _SINGLE_RE.sub(lambda m: f"[[{m[1]}:{m[2]}]]", raw)
+
+
+def is_silent(raw: str) -> bool:
+    """True when the model chose to say nothing, even with directive tags around [SILENT]."""
+    t = _SILENT_RE.sub("SILENT", _fix(raw or ""))
+    t = re.sub(r"\[\[.*?\]\]", "", t, flags=re.S)
+    return t.strip().upper().startswith("SILENT")
+
+
 def parse_reply(raw: str) -> Reply:
     """Split a model answer into expression tag, hidden memory directives, prose and code."""
-    raw = strip_stray_backslashes(raw or "")
+    raw = _SILENT_RE.sub("", _fix(strip_stray_backslashes(raw or "")))
     memories = [m.strip() for m in _REMEMBER_RE.findall(raw)]
     body = _REMEMBER_RE.sub("", raw)
     mapset = next(iter(m.strip() for m in reversed(_MAPSET_RE.findall(body))), None)

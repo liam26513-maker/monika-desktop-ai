@@ -12,7 +12,7 @@ from .llm import ClaudeClient, ClaudeCodeClient, GeminiClient
 from .memory import Memory
 from .persona import build_system_prompt
 from .router import Router
-from .textproc import Reply, parse_reply
+from .textproc import Reply, is_silent, parse_reply
 from .tools import ToolBox
 
 
@@ -131,7 +131,7 @@ class Assistant:
                 notes.append(f"{kind}: non disponibile ({type(e).__name__})")
         prompt = PERCEIVE_PROMPT.format(what="; ".join(notes), rule=PERCEIVE_ASKED if asked else PERCEIVE_OWN)
         raw = self.router.gemini.chat(self._system("gemini", ""), self.memory.history(), prompt, images=images, audio=audio)
-        if "SILENT" in raw.upper()[:30]:
+        if is_silent(raw):
             return None
         reply = parse_reply(raw)
         reply.engine, reply.sense, reply.memories = "gemini", [], []   # no loops, nothing overheard goes to long-term memory
@@ -145,7 +145,7 @@ class Assistant:
         system = self._system(route.engine, "") + addendum
         client = self.router.gemini if route.engine == "gemini" else self.router.claude
         raw = client.chat(system, self.memory.history(), prompt, toolbox=None, **({"images": images} if images else {}))
-        if "SILENT" in raw.upper()[:30]:
+        if is_silent(raw):
             return None
         reply = parse_reply(raw)
         reply.engine = route.engine

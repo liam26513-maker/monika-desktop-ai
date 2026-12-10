@@ -61,3 +61,11 @@ def test_pdf_request_is_recognised_locally():
     assert intent("fammi il pdf della lavagna") == ("lavagna", "")
     assert intent("mandala per email, la lavagna") == ("lavagna", "email")
     assert intent("aggiungi ciò che vedi") is None and intent("la mappa non è cambiata") is None
+
+
+def test_single_bracket_tags_and_silent_never_shown():
+    from monika.textproc import is_silent, parse_reply
+    raw = "[ACC: ribbon_def]\n\n[SILENT]"
+    assert is_silent(raw) and is_silent("[SILENT]") and not is_silent("[SMILE] ciao")
+    r = parse_reply("[SMILE] Ciao.\n[ACC: ribbon_def]\n[SILENT]")
+    assert "ACC" not in r.text and "SILENT" not in r.text and r.text == "Ciao."
