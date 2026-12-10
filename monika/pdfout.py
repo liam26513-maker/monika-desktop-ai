@@ -75,3 +75,15 @@ def whatsapp(files: list[Path], cfg: dict) -> None:
     subprocess.run(["powershell", "-NoProfile", "-Command", f"Set-Clipboard -Path {paths}"], creationflags=0x08000000, timeout=20)
     phone = "".join(c for c in str(cfg.get("whatsapp_phone", "")) if c.isdigit())
     webbrowser.open(f"https://web.whatsapp.com/send?phone={phone}" if phone else "https://web.whatsapp.com/")
+
+
+def intent(text: str) -> tuple[str, str] | None:
+    """Recognise "mandami la mappa su WhatsApp" locally, so it never depends on the model remembering a hidden tag.
+    -> (what, via) or None. A bare "mandamela" means the map, on WhatsApp."""
+    import re
+    t = text.lower()
+    send = re.search(r"\b(pdf|docx?|word|documento|whatsapp|e-?mail|mail)\b|\b(mandam|inviam|spediscim|salva)\w*", t)
+    if not send or not re.search(r"\b(mappa|lavagna|pdf|documento|mandamel[ao]|inviamel[ao])\b", t):
+        return None
+    via = "whatsapp" if "whatsapp" in t else "email" if re.search(r"e-?mail|\bmail\b", t) else "whatsapp" if re.search(r"mandam|inviam", t) else ""
+    return ("lavagna" if "lavagna" in t else "mappa"), via

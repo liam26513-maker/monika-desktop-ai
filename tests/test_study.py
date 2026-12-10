@@ -52,3 +52,12 @@ def test_pdf_tag_destinations():
     from monika.textproc import parse_reply
     r = parse_reply("[SMILE] Ok\n[[PDF: mappa, WhatsApp]]\n[[PDF: lavagna, mail]]\n[[PDF: mappa]]")
     assert r.pdf == [("mappa", "whatsapp"), ("lavagna", "email"), ("mappa", "")]
+
+
+def test_pdf_request_is_recognised_locally():
+    from monika.pdfout import intent
+    assert intent("mandami la mappa su WhatsApp") == ("mappa", "whatsapp")
+    assert intent("mandamela per favore") == ("mappa", "whatsapp")
+    assert intent("fammi il pdf della lavagna") == ("lavagna", "")
+    assert intent("mandala per email, la lavagna") == ("lavagna", "email")
+    assert intent("aggiungi ciò che vedi") is None and intent("la mappa non è cambiata") is None

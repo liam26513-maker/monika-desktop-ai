@@ -644,6 +644,10 @@ class MonikaWindow(QWidget):
             return
         self.input.clear()
         self._study_hide_offer(declined=True)
+        if go := pdfout.intent(text):   # handled here, not by the model: it used to promise the file without sending it
+            if not self._study:
+                self._study_start(study.FREE_TOPIC, ask=False)
+            return self._pdf(*go)
         self._ask(text)
 
     def _ask(self, text: str) -> None:
