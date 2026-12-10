@@ -388,3 +388,14 @@ def test_phone_qr_window_does_not_block_her(win, qapp):
         win._qr_dialog.close()
     finally:
         win.phone.stop()
+
+
+def test_board_opens_on_request_and_map_is_rewritten(win, qapp):
+    from monika.textproc import parse_reply
+    assert win._study is None
+    win._study_apply(parse_reply("[SMILE] Ok\n[[MAP: - a]]\n[[BOARD: x+y]]"))
+    assert win._study and win._board.board.toPlainText() == "x+y"
+    win._study_apply(parse_reply("[SMILE] Riscritta\n[[MAPSET: # Nuovo\n- b]]\n[[BOARD:]]"))
+    text = win._study["path"].read_text(encoding="utf-8")
+    assert text.startswith("# Nuovo") and "- a" not in text and win._board.board.toPlainText() == ""
+    win._study_end()

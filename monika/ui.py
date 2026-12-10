@@ -1019,7 +1019,7 @@ class MonikaWindow(QWidget):
             self._study_hide_offer(declined=True)
             self.say("[SMILE] Va bene! Se cambi idea, chiamami.")
 
-    def _study_start(self, topic: str) -> None:
+    def _study_start(self, topic: str, ask: bool = True) -> None:
         if self._study:
             return
         vault = getattr(self.assistant.memory, "vault", None) or (self.root / "data" / "vault")
@@ -1035,7 +1035,8 @@ class MonikaWindow(QWidget):
         self._board.set_map(path.read_text(encoding="utf-8"))
         self._board.move(max(0, self.x() - self._board.width() - 12), max(0, self.y()))
         self._board.show()
-        self._ask(study.FREE_PROMPT if topic == study.FREE_TOPIC else study.ACCEPT_PROMPT.format(topic=topic))
+        if ask:
+            self._ask(study.FREE_PROMPT if topic == study.FREE_TOPIC else study.ACCEPT_PROMPT.format(topic=topic))
 
     def _resize_sprite(self, h: int) -> None:
         br = self.frameGeometry().bottomRight()
@@ -1046,10 +1047,17 @@ class MonikaWindow(QWidget):
         self.move(br.x() - self.frameGeometry().width() + 1, br.y() - self.frameGeometry().height() + 1)
 
     def _study_apply(self, reply: Reply) -> None:
+        if not (reply.map or reply.mapset or reply.board is not None):
+            return
+        if not self._study:
+            self._study_start(study.FREE_TOPIC, ask=False)   # she (or the player) wants the map/board: open them
         if not self._study or self._board is None:
             return
+        if reply.mapset:
+            study.set_map(self._study["path"], reply.mapset)
         if reply.map:
             study.append_map(self._study["path"], "\n\n".join(reply.map))
+        if reply.map or reply.mapset:
             self._board.set_map(self._study["path"].read_text(encoding="utf-8"))
         if reply.board is not None:
             self._board.set_board(reply.board)

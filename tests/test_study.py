@@ -32,3 +32,10 @@ def test_map_file_is_created_and_appended(tmp_path):
 def test_persona_has_study_section_only_in_study_mode():
     assert "MODALITÀ STUDIO" not in build_system_prompt("gemini", [])
     assert "«Chimica»" in build_system_prompt("gemini", [], study="Chimica")
+
+
+def test_mapset_and_empty_board_tags():
+    from monika.textproc import clean_for_speech, parse_reply
+    r = parse_reply("[SMILE] Fatto.\n[[MAPSET: # Nuova\n- uno]]\n[[BOARD:]]")
+    assert r.mapset == "# Nuova\n- uno" and r.board == "" and r.map == [] and r.text == "Fatto."
+    assert "MAPSET" not in clean_for_speech("a [[MAPSET: x]] b")

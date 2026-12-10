@@ -31,7 +31,8 @@ parlate per volta, con esempi concreti; ogni tanto fai una domanda di verifica e
 al Giocatore, da mettere su righe a sé:
 - `[[MAP: markdown]]` AGGIUNGE righe alla mappa dell'argomento (file Markdown aperto accanto a te): titoli `##`, elenchi con `-`, \
 parole chiave in **grassetto**. Aggiornala mentre spieghi, in forma di schema: niente paragrafi lunghi.
-- `[[BOARD: testo]]` SOSTITUISCE il contenuto della lavagna, solo quando serve a spiegare meglio (formula, calcolo passo-passo, \
+- `[[MAPSET: markdown]]` RISCRIVE tutta la mappa (per correggerla, riordinarla, accorciarla o su richiesta del Giocatore).
+- `[[BOARD: testo]]` SOSTITUISCE il contenuto della lavagna (`[[BOARD:]]` vuoto la cancella), solo quando serve a spiegare meglio (formula, calcolo passo-passo, \
 diagramma in ASCII, tabella, esempio da scrivere): testo semplice, righe brevi.
 Nel parlato non leggere mai schemi o formule: rimanda alla mappa o alla lavagna ("guarda la lavagna").
 """
@@ -63,6 +64,15 @@ def start_map(path: Path, topic: str) -> Path:
 def append_map(path: Path, text: str) -> None:
     with path.open("a", encoding="utf-8") as f:
         f.write(text.strip("\n") + "\n\n")
+
+
+BOARD_ADDENDUM = """
+MAPPA E LAVAGNA: hai una mappa (Markdown) e una lavagna che puoi modificare a tuo piacimento e ogni volta che il Giocatore te lo chiede, anche fuori dallo studio; si aprono da sole. Su righe a sé, invisibili: `[[MAP: markdown]]` aggiunge alla mappa, `[[MAPSET: markdown]]` la riscrive tutta, `[[BOARD: testo]]` sostituisce la lavagna, `[[BOARD:]]` la cancella. Nel parlato non leggerne il contenuto.
+"""
+
+
+def set_map(path: Path, text: str) -> None:
+    path.write_text(text.strip(chr(10)) + chr(10), encoding="utf-8")
 
 
 class Detector:

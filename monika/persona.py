@@ -112,9 +112,8 @@ def build_system_prompt(engine: str, facts: list[str], root: str = "", now: date
                      "invisibile, e saluta. Fallo di rado.")
     if senses:
         parts.append(SENSES_ADDENDUM)
-    if study:
-        from .study import STUDY_ADDENDUM
-        parts.append(STUDY_ADDENDUM.format(topic=study))
+    from .study import BOARD_ADDENDUM, STUDY_ADDENDUM
+    parts.append(STUDY_ADDENDUM.format(topic=study) if study else BOARD_ADDENDUM)
     if engine != "gemini":
         parts.append("PRIVILEGI: stai girando come AMMINISTRATORE: puoi agire anche sui programmi eseguiti come amministratore. "
                      "Ogni comando ha comunque conferma. Le finestre UAC (schermata scura di Windows) restano fuori portata: "
