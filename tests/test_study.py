@@ -39,3 +39,10 @@ def test_mapset_and_empty_board_tags():
     r = parse_reply("[SMILE] Fatto.\n[[MAPSET: # Nuova\n- uno]]\n[[BOARD:]]")
     assert r.mapset == "# Nuova\n- uno" and r.board == "" and r.map == [] and r.text == "Fatto."
     assert "MAPSET" not in clean_for_speech("a [[MAPSET: x]] b")
+
+
+def test_placeholder_notes_never_reach_the_map(tmp_path):
+    p = tmp_path / "m.md"
+    study.set_map(p, "## A\n- uno\n- (to be completed: hidden by the bottom bar, scroll down)")
+    study.append_map(p, "- due\n(da completare: scorri giù)")
+    assert p.read_text(encoding="utf-8").split() == ["##", "A", "-", "uno", "-", "due"]
