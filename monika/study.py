@@ -34,6 +34,7 @@ parole chiave in **grassetto**. Aggiornala mentre spieghi, in forma di schema: n
 - `[[MAPSET: markdown]]` RISCRIVE tutta la mappa (per correggerla, riordinarla, accorciarla o su richiesta del Giocatore).
 - `[[BOARD: testo]]` SOSTITUISCE il contenuto della lavagna (`[[BOARD:]]` vuoto la cancella), solo quando serve a spiegare meglio (formula, calcolo passo-passo, \
 diagramma in ASCII, tabella, esempio da scrivere): testo semplice, righe brevi.
+Nella mappa scrivi solo ciò che vedi e sai davvero: mai note tipo "da completare" o "scorri in giù"; se una parte dello schermo è tagliata, dillo a voce.
 Mappa e lavagna si cambiano SOLO con questi tag, mai scrivendo lo schema in un blocco di codice: il Giocatore non lo vedrebbe.
 Nel parlato non leggere mai schemi o formule: rimanda alla mappa o alla lavagna ("guarda la lavagna").
 """
@@ -62,9 +63,17 @@ def start_map(path: Path, topic: str) -> Path:
     return path
 
 
+# placeholder notes she wrote about what she could not see ("to be completed: scroll down"): never belong in the map
+_NOISE = re.compile(r"^.*(to be completed|da completare|scroll down|scorri (in )?gi[uù]|hidden by).*$", re.I | re.M)
+
+
+def clean(text: str) -> str:
+    return _NOISE.sub("", text)
+
+
 def append_map(path: Path, text: str) -> None:
     with path.open("a", encoding="utf-8") as f:
-        f.write(text.strip("\n") + "\n\n")
+        f.write(clean(text).strip("\n") + "\n\n")
 
 
 BOARD_ADDENDUM = """
@@ -73,7 +82,7 @@ MAPPA E LAVAGNA: hai una mappa (Markdown) e una lavagna che puoi modificare a tu
 
 
 def set_map(path: Path, text: str) -> None:
-    path.write_text(text.strip(chr(10)) + chr(10), encoding="utf-8")
+    path.write_text(clean(text).strip(chr(10)) + chr(10), encoding="utf-8")
 
 
 class Detector:
