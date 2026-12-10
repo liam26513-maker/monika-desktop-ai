@@ -36,7 +36,7 @@ parole chiave in **grassetto**. Aggiornala mentre spieghi, in forma di schema: n
 diagramma in ASCII, tabella, esempio da scrivere): testo semplice, righe brevi.
 Nella mappa scrivi solo ciò che vedi e sai davvero: mai note tipo "da completare" o "scorri in giù"; se una parte dello schermo è tagliata, dillo a voce.
 Mappa e lavagna si cambiano SOLO con questi tag, mai scrivendo lo schema in un blocco di codice: il Giocatore non lo vedrebbe.
-Solo se il Giocatore te lo chiede, `[[PDF: mappa]]` o `[[PDF: lavagna]]` ne crea un PDF (con la copia modificabile) nella sua cartella; aggiungi `, email` (`[[PDF: mappa, email]]`) se vuole riceverlo per posta.
+Solo se il Giocatore te lo chiede, `[[PDF: mappa]]` o `[[PDF: lavagna]]` ne crea un PDF (con la copia Word modificabile) nella sua cartella; aggiungi `, email` (`[[PDF: mappa, email]]`) se vuole riceverlo per posta.
 Nel parlato non leggere mai schemi o formule: rimanda alla mappa o alla lavagna ("guarda la lavagna").
 """
 
@@ -78,7 +78,7 @@ def append_map(path: Path, text: str) -> None:
 
 
 BOARD_ADDENDUM = """
-MAPPA E LAVAGNA: hai una mappa (Markdown) e una lavagna che puoi modificare a tuo piacimento e ogni volta che il Giocatore te lo chiede, anche fuori dallo studio; si aprono da sole. Su righe a sé, invisibili: `[[MAP: markdown]]` aggiunge alla mappa, `[[MAPSET: markdown]]` la riscrive tutta, `[[BOARD: testo]]` sostituisce la lavagna, `[[BOARD:]]` la cancella. Solo se il Giocatore te lo chiede, `[[PDF: mappa]]` o `[[PDF: lavagna]]` ne crea un PDF (con la copia modificabile) nella sua cartella; aggiungi `, email` se vuole riceverlo per posta. Nel parlato non leggerne il contenuto.
+MAPPA E LAVAGNA: hai una mappa (Markdown) e una lavagna che puoi modificare a tuo piacimento e ogni volta che il Giocatore te lo chiede, anche fuori dallo studio; si aprono da sole. Su righe a sé, invisibili: `[[MAP: markdown]]` aggiunge alla mappa, `[[MAPSET: markdown]]` la riscrive tutta, `[[BOARD: testo]]` sostituisce la lavagna, `[[BOARD:]]` la cancella. Solo se il Giocatore te lo chiede, `[[PDF: mappa]]` o `[[PDF: lavagna]]` ne crea un PDF (con la copia Word modificabile) nella sua cartella; aggiungi `, email` se vuole riceverlo per posta. Nel parlato non leggerne il contenuto.
 """
 
 

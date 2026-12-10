@@ -1,5 +1,5 @@
 """PDFs of the study map / chalkboard, on request: saved in a folder (point it at Google Drive for desktop to sync it)
-and optionally mailed to the player. The editable source (.md / .txt) is saved and attached next to the PDF."""
+and optionally mailed to the player. The editable Word copy (.docx) is saved and attached next to the PDF."""
 from __future__ import annotations
 
 import os
@@ -11,12 +11,12 @@ DEFAULTS = {"folder": "", "email_to": "", "smtp_user": ""}   # password: env MON
 
 
 def make(kind: str, text: str, title: str, folder: Path, day: str) -> tuple[Path, Path]:
-    """-> (pdf, editable source). kind is 'mappa' (Markdown) or 'lavagna' (plain text)."""
+    """-> (pdf, editable .docx). kind is 'mappa' (Markdown) or 'lavagna' (plain text)."""
     from PySide6.QtGui import QPageSize, QPdfWriter, QTextDocument
     folder.mkdir(parents=True, exist_ok=True)
     stem = folder / f"{day}-{kind}-{''.join(c if c.isalnum() else '-' for c in title.lower()).strip('-')[:40] or 'studio'}"
-    src = stem.with_suffix(".md" if kind == "mappa" else ".txt")
-    src.write_text(text, encoding="utf-8")
+    src = stem.with_suffix(".docx")
+    _docx(text, kind == "mappa", src)
     doc = QTextDocument()
     doc.setDefaultFont(__import__("PySide6.QtGui", fromlist=["QFont"]).QFont("Segoe UI", 11))
     doc.setMarkdown(text) if kind == "mappa" else doc.setPlainText(text)
@@ -24,6 +24,27 @@ def make(kind: str, text: str, title: str, folder: Path, day: str) -> tuple[Path
     w.setPageSize(QPageSize(QPageSize.A4))
     doc.print_(w)
     return stem.with_suffix(".pdf"), src
+
+
+def _docx(text: str, markdown: bool, path: Path) -> None:
+    """A Word document (opens in Word / Google Docs) with headings, bullets and **bold** kept."""
+    import re
+    from docx import Document
+    d = Document()
+    for line in text.splitlines():
+        m = re.match(r"(#{1,4})\s+(.*)", line) if markdown else None
+        if m:
+            d.add_heading(m[2].replace("**", ""), len(m[1]))
+            continue
+        b = re.match(r"\s*[-*]\s+(.*)", line) if markdown else None
+        p = d.add_paragraph(b[1] if b else line, style="List Bullet" if b else None)
+        if markdown and "**" in p.text:
+            parts = re.split(r"\*\*(.+?)\*\*", p.text)
+            for r in list(p.runs):
+                r._r.getparent().remove(r._r)
+            for i, part in enumerate(parts):
+                p.add_run(part).bold = i % 2 == 1
+    d.save(str(path))
 
 
 def mail(files: list[Path], cfg: dict) -> str:

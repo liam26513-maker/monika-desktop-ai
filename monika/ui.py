@@ -1083,7 +1083,7 @@ class MonikaWindow(QWidget):
             if res is None:
                 return self.say("[SAD] Non sono riuscita a creare il PDF.", speak=False)
             (pdf, _), err = res
-            msg = f"Ho salvato il PDF della {what} in {pdf.parent} (con la copia modificabile)."
+            msg = f"Ho salvato il PDF della {what} in {pdf.parent} (con la copia Word modificabile)."
             if by_mail:
                 msg += " L'ho mandato anche per email." if not err else f" Per l'email non ci sono riuscita: {err}."
             self.say("[CONTENT] " + msg, speak=False)

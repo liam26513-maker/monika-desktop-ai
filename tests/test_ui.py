@@ -413,7 +413,7 @@ def test_pdf_of_the_map_is_made_next_to_an_editable_copy(win, qapp, tmp_path):
     from monika.textproc import parse_reply
     win.cfg["pdf"] = {"folder": str(tmp_path)}
     win._study_apply(parse_reply("[SMILE] Ecco\n[[MAP: ## Uno\n- a]]\n[[PDF: mappa]]"))
-    pump(qapp, seconds=8, until=lambda: any(tmp_path.glob("*.pdf")))
+    pump(qapp, seconds=8, until=lambda: any(p.stat().st_size for p in tmp_path.glob("*.pdf")) and any(tmp_path.glob("*.docx")))
     pdf = next(tmp_path.glob("*.pdf"))
-    assert pdf.read_bytes()[:4] == b"%PDF" and next(tmp_path.glob("*.md")).read_text(encoding="utf-8").startswith("# ")
+    assert pdf.read_bytes()[:4] == b"%PDF" and next(tmp_path.glob("*.docx")).stat().st_size > 1000
     win._study_end()

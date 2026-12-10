@@ -199,7 +199,7 @@ CLI riprova finché non scade il timeout di 100 s). Capelli: frangia davanti al 
 
 ### PDF di mappa e lavagna
 
-Quando glielo chiedi ("fammi il PDF della mappa", "mandamelo per email") crea il PDF in `data/vault/Studio/PDF` (o nella cartella `pdf.folder` di `config.json`: puntala alla cartella di Google Drive per computer e si sincronizza da sola), insieme alla copia modificabile (`.md` per la mappa, `.txt` per la lavagna). Per l'email metti in `config.json` `pdf.email_to` (il tuo indirizzo Gmail) e nel file `.env` `MONIKA_MAIL_PASSWORD=` con una "password per app" di Google (account Google, Sicurezza, Verifica in due passaggi, Password per le app).
+Quando glielo chiedi ("fammi il PDF della mappa", "mandamelo per email") crea il PDF in `data/vault/Studio/PDF` (o nella cartella `pdf.folder` di `config.json`: puntala alla cartella di Google Drive per computer e si sincronizza da sola), insieme alla copia Word modificabile (`.docx`, si apre in Word e Google Docs). Per l'email metti in `config.json` `pdf.email_to` (il tuo indirizzo Gmail) e nel file `.env` `MONIKA_MAIL_PASSWORD=` con una "password per app" di Google (account Google, Sicurezza, Verifica in due passaggi, Password per le app).
 
 ### Monika sul telefono
 
