@@ -1047,6 +1047,9 @@ class MonikaWindow(QWidget):
         self.move(br.x() - self.frameGeometry().width() + 1, br.y() - self.frameGeometry().height() + 1)
 
     def _study_apply(self, reply: Reply) -> None:
+        if self._study and not (reply.map or reply.mapset) and reply.board is None:
+            # she often writes the map in a ```markdown block instead of the tag: take it as the new map
+            reply.mapset = next((c for lang, c in reply.code_blocks if lang.lower() in ("markdown", "md")), None)
         if not (reply.map or reply.mapset or reply.board is not None):
             return
         if not self._study:

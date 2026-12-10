@@ -399,3 +399,11 @@ def test_board_opens_on_request_and_map_is_rewritten(win, qapp):
     text = win._study["path"].read_text(encoding="utf-8")
     assert text.startswith("# Nuovo") and "- a" not in text and win._board.board.toPlainText() == ""
     win._study_end()
+
+
+def test_markdown_block_becomes_the_map_while_studying(win, qapp):
+    from monika.textproc import parse_reply
+    win._study_start("Dickens", ask=False)
+    win._study_apply(parse_reply("[SMILE] Ecco.\n```markdown\n## Nuova\n- x\n```"))
+    assert win._study["path"].read_text(encoding="utf-8").startswith("## Nuova")
+    win._study_end()

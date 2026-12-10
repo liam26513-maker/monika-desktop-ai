@@ -34,6 +34,7 @@ parole chiave in **grassetto**. Aggiornala mentre spieghi, in forma di schema: n
 - `[[MAPSET: markdown]]` RISCRIVE tutta la mappa (per correggerla, riordinarla, accorciarla o su richiesta del Giocatore).
 - `[[BOARD: testo]]` SOSTITUISCE il contenuto della lavagna (`[[BOARD:]]` vuoto la cancella), solo quando serve a spiegare meglio (formula, calcolo passo-passo, \
 diagramma in ASCII, tabella, esempio da scrivere): testo semplice, righe brevi.
+Mappa e lavagna si cambiano SOLO con questi tag, mai scrivendo lo schema in un blocco di codice: il Giocatore non lo vedrebbe.
 Nel parlato non leggere mai schemi o formule: rimanda alla mappa o alla lavagna ("guarda la lavagna").
 """
 
