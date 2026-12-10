@@ -7,7 +7,7 @@ import smtplib
 from email.message import EmailMessage
 from pathlib import Path
 
-DEFAULTS = {"folder": "", "email_to": "", "smtp_user": ""}   # password: env MONIKA_MAIL_PASSWORD (Gmail app password), never in the config
+DEFAULTS = {"folder": "", "email_to": "", "smtp_user": "", "whatsapp_phone": ""}   # whatsapp_phone: your own number with country code, to open your chat directly   # password: env MONIKA_MAIL_PASSWORD (Gmail app password), never in the config
 
 
 def make(kind: str, text: str, title: str, folder: Path, day: str) -> tuple[Path, Path]:
@@ -64,3 +64,14 @@ def mail(files: list[Path], cfg: dict) -> str:
     except (OSError, smtplib.SMTPException) as e:
         return f"l'invio non è riuscito ({type(e).__name__})"
     return ""
+
+
+def whatsapp(files: list[Path], cfg: dict) -> None:
+    """No login or API: copy the files to the clipboard and open WhatsApp Web (the player's own chat, if a number is set);
+    one Ctrl+V and Enter there sends them."""
+    import subprocess
+    import webbrowser
+    paths = ",".join("'" + str(f).replace("'", "''") + "'" for f in files)
+    subprocess.run(["powershell", "-NoProfile", "-Command", f"Set-Clipboard -Path {paths}"], creationflags=0x08000000, timeout=20)
+    phone = "".join(c for c in str(cfg.get("whatsapp_phone", "")) if c.isdigit())
+    webbrowser.open(f"https://web.whatsapp.com/send?phone={phone}" if phone else "https://web.whatsapp.com/")

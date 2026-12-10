@@ -1064,10 +1064,10 @@ class MonikaWindow(QWidget):
             self._board.set_map(self._study["path"].read_text(encoding="utf-8"))
         if reply.board is not None:
             self._board.set_board(reply.board)
-        for what, by_mail in reply.pdf:
-            self._pdf(what, by_mail)
+        for what, via in reply.pdf:
+            self._pdf(what, via)
 
-    def _pdf(self, what: str, by_mail: bool) -> None:
+    def _pdf(self, what: str, via: str) -> None:
         text = self._study["path"].read_text(encoding="utf-8") if what == "mappa" else self._board.board.toPlainText()
         if not text.strip():
             return self.say(f"[CONCERNED] La {what} è ancora vuota, non c'è niente da mettere nel PDF.", speak=False)
@@ -1077,14 +1077,18 @@ class MonikaWindow(QWidget):
 
         def job():
             files = pdfout.make(what, text, topic, folder, day)
-            return files, (pdfout.mail(list(files), cfg) if by_mail else None)
+            if via == "whatsapp":
+                pdfout.whatsapp(list(files), cfg)
+            return files, (pdfout.mail(list(files), cfg) if via == "email" else None)
 
         def done(res):
             if res is None:
                 return self.say("[SAD] Non sono riuscita a creare il PDF.", speak=False)
             (pdf, _), err = res
             msg = f"Ho salvato il PDF della {what} in {pdf.parent} (con la copia Word modificabile)."
-            if by_mail:
+            if via == "whatsapp":
+                msg += " Ho aperto WhatsApp Web con i file già copiati: scegli la chat e premi Ctrl+V, poi Invio."
+            if via == "email":
                 msg += " L'ho mandato anche per email." if not err else f" Per l'email non ci sono riuscita: {err}."
             self.say("[CONTENT] " + msg, speak=False)
         w = SenseWorker(job)

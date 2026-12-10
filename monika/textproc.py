@@ -16,7 +16,7 @@ _MAP_RE = re.compile(r"\[\[\s*MAP\s*:\s*(.+?)\s*\]\]", re.S | re.I)
 _BOARD_RE = re.compile(r"\[\[\s*BOARD\s*:\s*(.*?)\s*\]\]", re.S | re.I)   # empty = wipe the board
 _MAPSET_RE = re.compile(r"\[\[\s*MAPSET\s*:\s*(.+?)\s*\]\]", re.S | re.I)
 _SENSE_RE = re.compile(r"\[\[\s*SENSE\s*:\s*(.+?)\s*\]\]", re.S | re.I)
-_PDF_RE = re.compile(r"\[\[\s*PDF\s*:\s*(mappa|lavagna)\s*(?:,\s*(email|mail))?\s*\]\]", re.I)
+_PDF_RE = re.compile(r"\[\[\s*PDF\s*:\s*(mappa|lavagna)\s*(?:,\s*(email|mail|whatsapp))?\s*\]\]", re.I)
 _PHONE_RE = re.compile(r"\[\[\s*PHONE\s*:\s*(on|off)\s*\]\]", re.I)
 _CODE_BLOCK_RE = re.compile(r"```([\w+#-]*)\n?(.*?)```", re.S)
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
@@ -48,7 +48,7 @@ class Reply:
     map: list[str] = field(default_factory=list)   # [[MAP: ...]] lines to append to the study map
     mapset: str | None = None       # [[MAPSET: ...]] the whole map rewritten
     board: str | None = None        # [[BOARD: ...]] new chalkboard content
-    pdf: list[tuple[str, bool]] = field(default_factory=list)   # [[PDF: mappa|lavagna(, email)]] (what, send by email)
+    pdf: list[tuple[str, str]] = field(default_factory=list)   # [[PDF: mappa|lavagna(, email)]] (what, "" | "email" | "whatsapp")
     phone: bool | None = None       # [[PHONE: on/off]] she moves to the phone (True), or back to the PC (False)
     sense: list[str] = field(default_factory=list)   # [[SENSE: ...]] what she wants to see/hear now
     moods: list[tuple[float, str]] = field(default_factory=list)   # later expression tags: (position 0-1, tag)
@@ -64,7 +64,7 @@ def parse_reply(raw: str) -> Reply:
     maps = [m.strip() for m in _MAP_RE.findall(body)]
     board = next(iter(b.strip() for b in reversed(_BOARD_RE.findall(body))), None)
     body = _BOARD_RE.sub("", _MAP_RE.sub("", body))
-    pdf = [(w.lower(), bool(e)) for w, e in _PDF_RE.findall(body)]
+    pdf = [(w.lower(), ("email" if e.lower() == "mail" else e.lower())) for w, e in _PDF_RE.findall(body)]
     body = _PDF_RE.sub("", body)
     phone = next((m.lower() == "on" for m in reversed(_PHONE_RE.findall(body))), None)
     body = _PHONE_RE.sub("", body)

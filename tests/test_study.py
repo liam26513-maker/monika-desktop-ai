@@ -46,3 +46,9 @@ def test_placeholder_notes_never_reach_the_map(tmp_path):
     study.set_map(p, "## A\n- uno\n- (to be completed: hidden by the bottom bar, scroll down)")
     study.append_map(p, "- due\n(da completare: scorri giù)")
     assert p.read_text(encoding="utf-8").split() == ["##", "A", "-", "uno", "-", "due"]
+
+
+def test_pdf_tag_destinations():
+    from monika.textproc import parse_reply
+    r = parse_reply("[SMILE] Ok\n[[PDF: mappa, WhatsApp]]\n[[PDF: lavagna, mail]]\n[[PDF: mappa]]")
+    assert r.pdf == [("mappa", "whatsapp"), ("lavagna", "email"), ("mappa", "")]
