@@ -18,7 +18,7 @@ _PROJECT = {".git", ".venv", "node_modules", "gradlew", "package.json", "pyproje
 _SKIP_EXT = {".lnk", ".ini", ".sys", ".dll", ".url", ".kdbx", ".key", ".pem", ".pfx"}
 _KEEP_PROC = {"explorer.exe", "claude.exe", "python.exe", "pythonw.exe", "code.exe", "windowsterminal.exe", "powershell.exe",
               "cmd.exe", "bash.exe", "node.exe", "git.exe", "ctfmon.exe", "tailscaled.exe", "tailscale-ipn.exe",
-              "onedrive.exe", "securityhealthsystray.exe", "rtkauduservice64.exe",
+              "onedrive.exe", "securityhealthsystray.exe", "rtkauduservice64.exe", "msedgewebview2.exe",
               # cloud sync and backups (closing them mid-upload loses files), remote access (closing it locks the player out), antivirus
               "googledrivefs.exe", "dropbox.exe", "filecoauth.exe", "icloudservices.exe", "megasync.exe", "cloudflared.exe",
               "remotedesktopcompanion.exe", "remoting_host.exe", "sshd.exe", "anydesk.exe", "rustdesk.exe", "parsecd.exe",
@@ -187,6 +187,11 @@ def background_apps(min_mb: int = 40) -> list[dict]:
         name, exe = (i["name"] or "").lower(), i["exe"] or ""
         if p.pid in windows:
             visible.add(name)   # an app with an open window may hold unsaved work: keep all of it
+        try:   # and so are the helpers an open app started: killing one would break it
+            if any(a.pid in windows and a.name().lower() != "explorer.exe" for a in p.parents()):
+                visible.add(name)
+        except psutil.Error:
+            pass
         if i["username"] != me or not exe or exe.lower().startswith(windir) or name in _KEEP_PROC:
             continue
         a = seen.setdefault(name, {"name": name, "exe": exe, "mb": 0, "pids": []})
@@ -233,7 +238,14 @@ def judge(chat, name: str, files: list[dict], apps: list[dict], startup: list[di
     lines += [f"{s['id']} | {s['name']} | {s.get('value') or s.get('file')}" for s in startup]
     plan = {"delete": [], "close": [], "disable": [], "note": ""}
     for i in range(0, len(lines), batch):
-        raw = chat(PROMPT.format(name=name) + "\n".join(lines[i:i + batch]))
+        for attempt in (1, 2, 3):   # a network blip must not throw away the batches already judged
+            try:
+                raw = chat(PROMPT.format(name=name) + "\n".join(lines[i:i + batch]))
+                break
+            except RuntimeError:
+                if attempt == 3:
+                    raise
+                time.sleep(10)
         m = re.search(r"\{.*\}", raw or "", re.S)
         if not m:
             raise ValueError("Claude non ha risposto con un piano leggibile")
