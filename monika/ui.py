@@ -649,6 +649,11 @@ class MonikaWindow(QWidget):
             return
         self.input.clear()
         self._study_hide_offer(declined=True)
+        if app := maintenance.keep_open(text):
+            maintenance.remember_no(self._mfolder(), apps=[app])
+            return self.say(f"[SMILE] Va bene, {app} non lo chiudo più.")
+        if maintenance.wants_plans(text):
+            return self._show_plans()
         if maintenance.wants_ram(text):
             return self._ram_clean()
         if maintenance.wanted(text):
@@ -693,17 +698,28 @@ class MonikaWindow(QWidget):
         return maintenance.judge(lambda prompt: claude.chat("Rispondi solo con il JSON richiesto.", [], prompt, toolbox=None),
                                  name, files, apps, startup)
 
+    def _mfolder(self) -> Path:
+        return self.root / "data" / "vault" / "Manutenzione"
+
+    def _claude(self):
+        return getattr(getattr(self.assistant, "router", None), "claude", None)
+
     def _stamp(self) -> Path:
-        return self.root / "data" / "vault" / "Manutenzione" / "ultimo-controllo.txt"
+        return self._mfolder() / "ultimo-controllo.txt"
 
     def _startup_maintenance(self) -> None:
-        """Once a day, silent unless there is something to propose."""
+        """Once a day, silent unless there is something to say."""
         stamp = self._stamp()
         if not (stamp.exists() and stamp.read_text(encoding="utf-8") == f"{datetime.now():%Y-%m-%d}"):
             self._maintenance(quiet=True)
 
+    def _close_unneeded(self, claude, name: str, folder: Path) -> tuple[list[str], list[str]]:
+        """Worker thread. Apps are judged apart from files: a file's content must never decide what gets closed."""
+        apps = maintenance.allowed(maintenance.background_apps(), maintenance.load_no(folder))
+        return maintenance.close_apps(self._judge(claude, name, [], apps, [])["close"])
+
     def _maintenance(self, quiet: bool = False) -> None:
-        claude = getattr(getattr(self.assistant, "router", None), "claude", None)
+        claude = self._claude()
         if claude is None:
             if not quiet:
                 self.say("[CONCERNED] Per la manutenzione mi serve la mente di Claude: collegalo e riprova.", speak=False)
@@ -711,15 +727,19 @@ class MonikaWindow(QWidget):
         if getattr(self, "_cleaning", False):
             return
         self._cleaning = True
-        name = self._player_name()
+        name, folder = self._player_name(), self._mfolder()
         if not quiet:
-            self.say("[SERIOUS] Controllo il PC file per file. Ci metto qualche minuto: non tocco niente prima del tuo sì.")
+            self.say("[SERIOUS] Controllo il PC file per file. Ci metto qualche minuto: chiudo le app che non servono, "
+                     "per file e avvio aspetto il tuo sì.")
 
         def job():
             try:
+                no = maintenance.load_no(folder)
                 roots = [p for p in (Path.home() / d for d in maintenance.FOLDERS) if p.is_dir()]
-                return self._judge(claude, name, maintenance.scan_files(roots), maintenance.background_apps(),
-                                   maintenance.startup_entries())
+                startup = [s for s in maintenance.startup_entries() if s["name"] not in no["startup"]]
+                plan = self._judge(claude, name, maintenance.scan_files(roots, skip=no["files"]), [], startup)
+                plan["closed"], plan["busy"] = self._close_unneeded(claude, name, folder)
+                return plan
             except Exception as e:  # noqa: BLE001 - say why instead of dying silently
                 return str(e)
         w = SenseWorker(job)
@@ -727,44 +747,95 @@ class MonikaWindow(QWidget):
         self._keep(w)
         w.start()
 
+    def _closed_text(self, closed: list[str]) -> str:
+        return f" Ho chiuso: {', '.join(closed)}. Se una ti serve, scrivimi \"non chiudere\" e il suo nome." if closed else ""
+
     def _maintenance_plan(self, plan, quiet: bool = False) -> None:
         if not isinstance(plan, dict):
             self._cleaning = False
             if not quiet:
-                self.say(f"[SAD] Non sono riuscita a finire il controllo, non ho toccato niente. ({str(plan)[:120]})", speak=False)
+                self.say(f"[SAD] Non sono riuscita a finire il controllo. ({str(plan)[:120]})", speak=False)
             return
         self._stamp().parent.mkdir(parents=True, exist_ok=True)
         self._stamp().write_text(f"{datetime.now():%Y-%m-%d}", encoding="utf-8")
-        if not (plan["delete"] or plan["close"] or plan["disable"]):
+        closed = plan.get("closed", [])
+        if closed:
+            maintenance.log(self._mfolder(), f"## {datetime.now():%Y-%m-%d %H:%M} - app chiuse\n{', '.join(closed)}")
+        if not (plan["delete"] or plan["disable"]):
             self._cleaning = False
-            if not quiet:
-                self.say("[CONTENT] Ho controllato: è tutto in ordine, non c'è niente da togliere.")
+            if closed or not quiet:
+                self.say("[CONTENT] Ho controllato: niente file o voci di avvio da togliere." + self._closed_text(closed))
             return
         self._show_plan(plan, quiet)
+        self.say("[SMILE] " + (plan.get("note") or "Ecco cosa toglierei.") + " Togli la spunta a ciò che vuoi tenere."
+                 + self._closed_text(closed), speak=not closed)
 
     def _show_plan(self, plan: dict, quiet: bool) -> None:
-        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPlainTextEdit, QVBoxLayout
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QListWidget, QListWidgetItem, QVBoxLayout
+        folder = self._mfolder()
+        maintenance.log(folder, f"## {datetime.now():%Y-%m-%d %H:%M} - piano proposto\n{maintenance.describe(plan)}")
         d = self._plan_dialog = QDialog()
-        d.setWindowTitle("Manutenzione di Monika: confermi?")
-        d.resize(760, 560)
-        box = QPlainTextEdit(maintenance.describe(plan))
-        box.setReadOnly(True)
+        d.setWindowTitle("Manutenzione di Monika: cosa faccio?")
+        d.resize(820, 560)
+        box = d.box = QListWidget()
+        rows = [("delete", f, f"Cestino: {f['path']}  ({f['size'] / (1 << 20):.1f} MB, {f['why']})") for f in plan["delete"]]
+        rows += [("disable", s, f"Togliere dall'avvio: {s['name']}") for s in plan["disable"]]
+        for _, _, label in rows:
+            item = QListWidgetItem(label, box)
+            item.setCheckState(Qt.Checked)
         buttons = QDialogButtonBox()
-        buttons.addButton("Sì, fallo", QDialogButtonBox.AcceptRole)
-        buttons.addButton("No", QDialogButtonBox.RejectRole).setDefault(True)
-        buttons.accepted.connect(d.accept)
-        buttons.rejected.connect(d.reject)
+        yes = d.yes = buttons.addButton("Fai quelle spuntate", QDialogButtonBox.ActionRole)
+        never = d.never = buttons.addButton("No a tutto (ricordalo)", QDialogButtonBox.ActionRole)
+        buttons.addButton("Non ora", QDialogButtonBox.RejectRole).setDefault(True)
         lay = QVBoxLayout(d)
         lay.addWidget(box)
         lay.addWidget(buttons)
-        d.accepted.connect(lambda: self._maintenance_run(plan))
-        d.rejected.connect(lambda: (setattr(self, "_cleaning", False), self.say("[SMILE] Va bene, non tocco niente.")))
+
+        def refuse(refused):
+            maintenance.remember_no(folder, files=[x["path"] for k, x in refused if k == "delete"],
+                                    startup=[x["name"] for k, x in refused if k == "disable"])
+
+        def decide(all_no: bool):
+            picked = [not all_no and box.item(i).checkState() == Qt.Checked for i in range(box.count())]
+            refused = [(k, x) for (k, x, _), ok in zip(rows, picked) if not ok]
+            refuse(refused)
+            go = {"delete": [], "disable": [], "close": []}
+            for (k, x, _), ok in zip(rows, picked):
+                if ok:
+                    go[k].append(x)
+            maintenance.log(folder, f"Risposta: {sum(picked)} accettate, {len(refused)} rifiutate (non le ripropongo).")
+            d.accept()
+            if any(picked):
+                return self._maintenance_run(go)
+            self._cleaning = False
+            self.say("[SMILE] Va bene, non tocco niente e me lo ricordo.")
+
+        def later():
+            self._cleaning = False
+            maintenance.log(folder, "Risposta: non ora.")
+        yes.clicked.connect(lambda: decide(False))
+        never.clicked.connect(lambda: decide(True))
+        buttons.rejected.connect(d.reject)
+        d.rejected.connect(later)
         if quiet:   # she started it: never steal the keyboard from a game or a document
             d.setAttribute(Qt.WA_ShowWithoutActivating)
         else:
             d.setWindowFlag(Qt.WindowStaysOnTopHint)
         d.show()
-        self.say("[SMILE] " + (plan["note"] or "Ecco cosa toglierei.") + " Guarda l'elenco e dimmi se va bene.")
+
+    def _show_plans(self) -> None:
+        from PySide6.QtWidgets import QDialog, QPlainTextEdit, QVBoxLayout
+        f = self._mfolder() / "piani.md"
+        if not f.exists():
+            return self.say("[SMILE] Non ti ho ancora proposto nessun piano.", speak=False)
+        d = self._plans_dialog = QDialog()
+        d.setWindowTitle("I piani proposti da Monika")
+        d.resize(820, 560)
+        box = d.box = QPlainTextEdit(f.read_text(encoding="utf-8"))
+        box.setReadOnly(True)
+        box.moveCursor(box.textCursor().MoveOperation.End)   # newest at the bottom
+        QVBoxLayout(d).addWidget(box)
+        d.show()
 
     # ---- RAM ---------------------------------------------------------------------------------------
     def _slow_tick(self) -> None:
@@ -773,50 +844,47 @@ class MonikaWindow(QWidget):
             self._ram_clean(reason)
 
     def _ram_clean(self, reason: str = "") -> None:
-        """Free idle memory at once (harmless); closing apps still goes through the plan and a yes."""
+        """Free idle memory and close the background apps nobody needs now."""
         if getattr(self, "_cleaning", False):
             return
         self._cleaning = True
-        claude, name = getattr(getattr(self.assistant, "router", None), "claude", None), self._player_name()
-        self.say(f"[CONCERNED] Il PC fatica ({reason}): libero un po' di memoria." if reason else "[SERIOUS] Libero subito un po' di memoria.",
+        claude, name, folder = self._claude(), self._player_name(), self._mfolder()
+        self.say(f"[CONCERNED] Il PC fatica ({reason}): faccio un po' di spazio." if reason else "[SERIOUS] Faccio subito un po' di spazio.",
                  speak=False)
 
         def job():
-            freed, plan = maintenance.trim_ram(), None
+            freed, closed = maintenance.trim_ram(), []
             try:
                 if claude:
-                    plan = self._judge(claude, name, [], maintenance.background_apps(), [])
-            except Exception:  # noqa: BLE001 - the memory is freed anyway, only the suggestion is lost
+                    closed = self._close_unneeded(claude, name, folder)[0]
+            except Exception:  # noqa: BLE001 - the memory is freed anyway
                 pass
-            return freed, plan
+            return freed, closed
 
         def done(res):
-            if res is None:
-                self._cleaning = False
-                return self.say("[SAD] Non sono riuscita a liberare la memoria.", speak=False)
-            freed, plan = res
-            if plan and plan["close"]:
-                self.say(f"[CONTENT] Ho liberato {freed} MB. Posso anche chiudere qualcosa.", speak=False)
-                return self._show_plan(plan, bool(reason))
             self._cleaning = False
-            self.say(f"[CONTENT] Ho liberato {freed} MB di memoria.", speak=False)
+            if res is None:
+                return self.say("[SAD] Non sono riuscita a liberare la memoria.", speak=False)
+            freed, closed = res
+            if closed:
+                maintenance.log(folder, f"## {datetime.now():%Y-%m-%d %H:%M} - app chiuse\n{', '.join(closed)}")
+            self.say(f"[CONTENT] Ho liberato {freed} MB di memoria." + self._closed_text(closed), speak=False)
         w = SenseWorker(job)
         w.done.connect(done)
         self._keep(w)
         w.start()
 
     def _maintenance_run(self, plan: dict) -> None:
-        folder = self.root / "data" / "vault" / "Manutenzione"
+        folder = self._mfolder()
         w = SenseWorker(lambda: maintenance.apply(plan, folder / "backup"))
 
         def done(report):
             self._cleaning = False
             if report is None:
                 return self.say("[SAD] Qualcosa è andato storto durante la pulizia.", speak=False)
-            folder.mkdir(parents=True, exist_ok=True)
-            (folder / f"{datetime.now():%Y-%m-%d-%H%M}.md").write_text(report, encoding="utf-8")
+            maintenance.log(folder, "Fatto:\n" + report)
             tail = " I file sono nel Cestino, se ti serve qualcosa lo riprendi da lì." if plan["delete"] else ""
-            self.say(f"[CONTENT] Fatto!{tail} Il resoconto è nel mio archivio.")
+            self.say(f"[CONTENT] Fatto!{tail} Il resoconto è nei piani.")
         w.done.connect(done)
         self._keep(w)
         w.start()
@@ -1365,6 +1433,7 @@ class MonikaWindow(QWidget):
         m.addAction(tch)
         m.addAction("Manutenzione e pulizia del PC (con Claude)", lambda: self._maintenance())
         m.addAction("Libera la RAM", lambda: self._ram_clean())
+        m.addAction("Piani proposti da Monika", self._show_plans)
         ph = QAction("Monika sul telefono (chibi, decide lei)", m, checkable=True, checked=self.phone.cfg["enabled"])
         ph.toggled.connect(self._set_phone)
         m.addAction(ph)

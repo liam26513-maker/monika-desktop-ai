@@ -54,3 +54,35 @@ def test_file_changed_after_the_scan_is_left_alone(tmp_path):
     f = _old(tmp_path / "x.txt", "a")
     plan = {"delete": [{"id": "F0", "path": str(f), "size": 1, "why": "w", "mtime": 0.0}], "close": [], "disable": []}
     assert "lasciato" in mt.apply(plan, tmp_path / "bk") and f.exists()
+
+
+def test_refusals_are_remembered(tmp_path):
+    old = _old(tmp_path / "files" / "vecchio.txt", "aaaa")
+    mt.remember_no(tmp_path / "m", files=[str(old)], apps=["discord"])
+    no = mt.load_no(tmp_path / "m")
+    assert mt.scan_files([tmp_path / "files"], skip=no["files"]) == []
+    assert mt.allowed([{"name": "discord.exe"}, {"name": "x.exe"}], no) == [{"name": "x.exe"}]
+    assert mt.keep_open("non chiudere più Discord!") == "discord"
+    assert mt.keep_open("non chiudere niente") is None and mt.keep_open("perché non chiudere tutto e andare a dormire?") is None
+    assert mt.wants_plans("mostrami i piani di pulizia") and not mt.wants_plans("il mio piano di studio")
+
+
+def test_busy_or_reopened_apps_are_not_closed(monkeypatch):
+    class P:
+        closed = []
+
+        def __init__(self, pid):
+            self.pid = pid
+
+        def name(self):
+            return f"app{self.pid}.exe"
+
+        def terminate(self):
+            P.closed.append(self.pid)
+
+    import psutil
+    monkeypatch.setattr(psutil, "Process", P)
+    apps = [{"name": f"app{i}.exe", "pids": [i]} for i in (1, 2, 3)]
+    monkeypatch.setattr(mt, "background_apps", lambda min_mb=40: apps[:2])   # app3 has a window now
+    monkeypatch.setattr(mt, "busy", lambda a, seconds=5: {"app2.exe"})
+    assert mt.close_apps(apps) == (["app1.exe"], ["app2.exe"]) and P.closed == [1]

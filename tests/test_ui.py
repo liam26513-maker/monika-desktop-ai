@@ -427,3 +427,20 @@ def test_slow_pc_request_frees_memory_without_closing_anything(win, qapp, monkey
     win.send()
     pump(qapp, seconds=8, until=lambda: "123 MB" in win._full)
     assert "123 MB" in win._full and not win._cleaning
+
+
+def test_unticked_items_are_kept_and_remembered_and_plans_can_be_reread(win, qapp, monkeypatch):
+    from PySide6.QtCore import Qt
+    from monika import maintenance
+    ran = []
+    monkeypatch.setattr(win, "_maintenance_run", ran.append)
+    files = [{"id": f"F{i}", "path": f"C:/x/{i}.txt", "size": 1, "why": "w"} for i in (0, 1)]
+    win._maintenance_plan({"delete": files, "disable": [], "close": [], "note": "ecco"})
+    d = win._plan_dialog
+    d.box.item(1).setCheckState(Qt.Unchecked)
+    d.yes.click()
+    assert [f["path"] for f in ran[0]["delete"]] == ["C:/x/0.txt"]
+    assert maintenance.load_no(win._mfolder())["files"] == ["C:/x/1.txt"]
+    win._show_plans()
+    assert "piano proposto" in win._plans_dialog.box.toPlainText() and "1 rifiutate" in win._plans_dialog.box.toPlainText()
+    win._plans_dialog.close()
