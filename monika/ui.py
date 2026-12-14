@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, 
                                QMessageBox, QPushButton, QSystemTrayIcon, QTabWidget, QTextBrowser, QTextEdit,
                                QToolButton, QVBoxLayout, QWidget)
 
-from . import autostart, dokis, pdfout, phone, senses, study
+from . import autostart, dokis, maintenance, pdfout, phone, senses, study
 from .config import save_user_setting
 from . import sysinfo
 from .initiative import Initiative
@@ -644,6 +644,8 @@ class MonikaWindow(QWidget):
             return
         self.input.clear()
         self._study_hide_offer(declined=True)
+        if maintenance.wanted(text):
+            return self._maintenance()
         if go := pdfout.intent(text):   # handled here, not by the model: it used to promise the file without sending it
             if not self._study:
                 self._study_start(study.FREE_TOPIC, ask=False)
@@ -678,6 +680,72 @@ class MonikaWindow(QWidget):
         self.text.setPlainText(f"Ahi, qualcosa non ha funzionato: {msg[:300]}")
         self._fit()
         self.set_busy(False)
+
+    # ---- PC maintenance --------------------------------------------------------------------------
+    def _maintenance(self) -> None:
+        claude = getattr(self.assistant.router, "claude", None)
+        if claude is None:
+            return self.say("[CONCERNED] Per la manutenzione mi serve la mente di Claude: collegalo e riprova.", speak=False)
+        if getattr(self, "_cleaning", False):
+            return
+        self._cleaning = True
+        name = self._player_name()
+        self.say("[SERIOUS] Controllo il PC file per file. Ci metto qualche minuto: non tocco niente prima del tuo sì.")
+
+        def job():
+            try:
+                roots = [p for p in (Path.home() / d for d in maintenance.FOLDERS) if p.is_dir()]
+                return maintenance.judge(lambda prompt: claude.chat("Rispondi solo con il JSON richiesto.", [], prompt, toolbox=None),
+                                         name, maintenance.scan_files(roots), maintenance.background_apps(),
+                                         maintenance.startup_entries())
+            except Exception as e:  # noqa: BLE001 - say why instead of dying silently
+                return str(e)
+        w = SenseWorker(job)
+        w.done.connect(self._maintenance_plan)
+        self._keep(w)
+        w.start()
+
+    def _maintenance_plan(self, plan) -> None:
+        if not isinstance(plan, dict):
+            self._cleaning = False
+            return self.say(f"[SAD] Non sono riuscita a finire il controllo, non ho toccato niente. ({str(plan)[:120]})", speak=False)
+        if not (plan["delete"] or plan["close"] or plan["disable"]):
+            self._cleaning = False
+            return self.say("[CONTENT] Ho controllato: è tutto in ordine, non c'è niente da togliere.")
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPlainTextEdit, QVBoxLayout
+        d = self._plan_dialog = QDialog()
+        d.setWindowTitle("Manutenzione di Monika: confermi?")
+        d.resize(760, 560)
+        box = QPlainTextEdit(maintenance.describe(plan))
+        box.setReadOnly(True)
+        buttons = QDialogButtonBox()
+        buttons.addButton("Sì, fallo", QDialogButtonBox.AcceptRole)
+        buttons.addButton("No", QDialogButtonBox.RejectRole)
+        buttons.accepted.connect(d.accept)
+        buttons.rejected.connect(d.reject)
+        lay = QVBoxLayout(d)
+        lay.addWidget(box)
+        lay.addWidget(buttons)
+        d.accepted.connect(lambda: self._maintenance_run(plan))
+        d.rejected.connect(lambda: (setattr(self, "_cleaning", False), self.say("[SMILE] Va bene, non tocco niente.")))
+        d.setWindowFlag(Qt.WindowStaysOnTopHint)
+        d.show()
+        self.say("[SMILE] " + (plan["note"] or "Ecco cosa toglierei.") + " Guarda l'elenco e dimmi se va bene.")
+
+    def _maintenance_run(self, plan: dict) -> None:
+        folder = self.root / "data" / "vault" / "Manutenzione"
+        w = SenseWorker(lambda: maintenance.apply(plan, folder / "backup"))
+
+        def done(report):
+            self._cleaning = False
+            if report is None:
+                return self.say("[SAD] Qualcosa è andato storto durante la pulizia.", speak=False)
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"{datetime.now():%Y-%m-%d-%H%M}.md").write_text(report, encoding="utf-8")
+            self.say("[CONTENT] Fatto! I file sono nel Cestino, se ti serve qualcosa lo riprendi da lì. Il resoconto è nel mio archivio.")
+        w.done.connect(done)
+        self._keep(w)
+        w.start()
 
     def _keep(self, w: QThread) -> None:
         self._workers = [x for x in self._workers if x.isRunning()] + [w]
@@ -1221,6 +1289,7 @@ class MonikaWindow(QWidget):
         tch = QAction("Reagisce al mouse (carezze e colpetti)", m, checkable=True, checked=self.touch.enabled)
         tch.toggled.connect(self._set_touch)
         m.addAction(tch)
+        m.addAction("Manutenzione e pulizia del PC (con Claude)", self._maintenance)
         ph = QAction("Monika sul telefono (chibi, decide lei)", m, checkable=True, checked=self.phone.cfg["enabled"])
         ph.toggled.connect(self._set_phone)
         m.addAction(ph)

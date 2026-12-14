@@ -201,6 +201,10 @@ CLI riprova finché non scade il timeout di 100 s). Capelli: frangia davanti al 
 
 Quando glielo chiedi ("fammi il PDF della mappa", "mandamelo per email") crea il PDF in `data/vault/Studio/PDF` (o nella cartella `pdf.folder` di `config.json`: puntala alla cartella di Google Drive per computer e si sincronizza da sola), insieme alla copia Word modificabile (`.docx`, si apre in Word e Google Docs). Per l'email metti in `config.json` `pdf.email_to` (il tuo indirizzo Gmail) e nel file `.env` `MONIKA_MAIL_PASSWORD=` con una "password per app" di Google (account Google, Sicurezza, Verifica in due passaggi, Password per le app).
 
+### Manutenzione del PC
+
+Menu "Manutenzione e pulizia del PC", oppure scrivile "fai la manutenzione del pc". Cerca in Download, Documenti, Desktop, Immagini, Video e Musica i file doppi o non usati da più di 30 giorni (mai dentro progetti, cartelle con lavori recenti, Windows o AppData), le app in background senza finestra e le voci di avvio. Claude li giudica uno per uno, tu vedi il piano e confermi. I file vanno nel Cestino, le voci di avvio tolte sono salvate in `data/vault/Manutenzione/backup`.
+
 ### Monika sul telefono
 
 Menu tasto destro, "Monika sul telefono" (spento di default): apre una paginetta sulla tua rete Wi-Fi con lei in versione chibi (gli sprite chibi del gioco, creati da `scripts/import_ddlc.py` in `assets/sprites_phone`) e ti mostra un QR da inquadrare. Dal telefono si chiacchiera (testo e voce), ma la pagina non può usare il PC: niente strumenti, solo Gemini. Decide lei quando spostarsi sul telefono (se ti allontani dal PC, o glielo suggerisce la conversazione) e quando tornare: torna da sola appena usi di nuovo il PC. Il collegamento è in HTTP sulla rete di casa; fuori casa serve una VPN tipo Tailscale.
