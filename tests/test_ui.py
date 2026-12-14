@@ -417,3 +417,13 @@ def test_pdf_of_the_map_is_made_next_to_an_editable_copy(win, qapp, tmp_path):
     pdf = next(tmp_path.glob("*.pdf"))
     assert pdf.read_bytes()[:4] == b"%PDF" and next(tmp_path.glob("*.docx")).stat().st_size > 1000
     win._study_end()
+
+
+def test_slow_pc_request_frees_memory_without_closing_anything(win, qapp, monkeypatch):
+    from monika import maintenance
+    monkeypatch.setattr(maintenance, "trim_ram", lambda: 123)
+    win.set_busy(False)
+    win.input.setText("il pc va lento")
+    win.send()
+    pump(qapp, seconds=8, until=lambda: "123 MB" in win._full)
+    assert "123 MB" in win._full and not win._cleaning

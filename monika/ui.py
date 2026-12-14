@@ -427,6 +427,11 @@ class MonikaWindow(QWidget):
         self._active_since, self._init_busy = time.time(), False
         self.init_timer = QTimer(self, interval=int(self.initiative.cfg["check_s"]) * 1000, timeout=self._initiative_tick)
         self.init_timer.start()
+        self._slow = maintenance.Slowness()
+        self.slow_timer = QTimer(self, interval=20_000, timeout=self._slow_tick)
+        self.slow_timer.start()
+        if cfg.get("maintenance", {}).get("at_startup"):
+            QTimer.singleShot(180_000, self._startup_maintenance)   # not while Windows is still booting
         self.detector = study.Detector(cfg.get("study"))
         self.study_timer = QTimer(self, interval=int(self.detector.cfg["check_s"]) * 1000, timeout=self._study_tick)
         self.study_timer.start()
@@ -644,6 +649,8 @@ class MonikaWindow(QWidget):
             return
         self.input.clear()
         self._study_hide_offer(declined=True)
+        if maintenance.wants_ram(text):
+            return self._ram_clean()
         if maintenance.wanted(text):
             return self._maintenance()
         if go := pdfout.intent(text):   # handled here, not by the model: it used to promise the file without sending it
@@ -682,36 +689,60 @@ class MonikaWindow(QWidget):
         self.set_busy(False)
 
     # ---- PC maintenance --------------------------------------------------------------------------
-    def _maintenance(self) -> None:
-        claude = getattr(self.assistant.router, "claude", None)
+    def _judge(self, claude, name: str, files: list, apps: list, startup: list) -> dict:
+        return maintenance.judge(lambda prompt: claude.chat("Rispondi solo con il JSON richiesto.", [], prompt, toolbox=None),
+                                 name, files, apps, startup)
+
+    def _stamp(self) -> Path:
+        return self.root / "data" / "vault" / "Manutenzione" / "ultimo-controllo.txt"
+
+    def _startup_maintenance(self) -> None:
+        """Once a day, silent unless there is something to propose."""
+        stamp = self._stamp()
+        if not (stamp.exists() and stamp.read_text(encoding="utf-8") == f"{datetime.now():%Y-%m-%d}"):
+            self._maintenance(quiet=True)
+
+    def _maintenance(self, quiet: bool = False) -> None:
+        claude = getattr(getattr(self.assistant, "router", None), "claude", None)
         if claude is None:
-            return self.say("[CONCERNED] Per la manutenzione mi serve la mente di Claude: collegalo e riprova.", speak=False)
+            if not quiet:
+                self.say("[CONCERNED] Per la manutenzione mi serve la mente di Claude: collegalo e riprova.", speak=False)
+            return
         if getattr(self, "_cleaning", False):
             return
         self._cleaning = True
         name = self._player_name()
-        self.say("[SERIOUS] Controllo il PC file per file. Ci metto qualche minuto: non tocco niente prima del tuo sì.")
+        if not quiet:
+            self.say("[SERIOUS] Controllo il PC file per file. Ci metto qualche minuto: non tocco niente prima del tuo sì.")
 
         def job():
             try:
                 roots = [p for p in (Path.home() / d for d in maintenance.FOLDERS) if p.is_dir()]
-                return maintenance.judge(lambda prompt: claude.chat("Rispondi solo con il JSON richiesto.", [], prompt, toolbox=None),
-                                         name, maintenance.scan_files(roots), maintenance.background_apps(),
-                                         maintenance.startup_entries())
+                return self._judge(claude, name, maintenance.scan_files(roots), maintenance.background_apps(),
+                                   maintenance.startup_entries())
             except Exception as e:  # noqa: BLE001 - say why instead of dying silently
                 return str(e)
         w = SenseWorker(job)
-        w.done.connect(self._maintenance_plan)
+        w.done.connect(lambda plan: self._maintenance_plan(plan, quiet))
         self._keep(w)
         w.start()
 
-    def _maintenance_plan(self, plan) -> None:
+    def _maintenance_plan(self, plan, quiet: bool = False) -> None:
         if not isinstance(plan, dict):
             self._cleaning = False
-            return self.say(f"[SAD] Non sono riuscita a finire il controllo, non ho toccato niente. ({str(plan)[:120]})", speak=False)
+            if not quiet:
+                self.say(f"[SAD] Non sono riuscita a finire il controllo, non ho toccato niente. ({str(plan)[:120]})", speak=False)
+            return
+        self._stamp().parent.mkdir(parents=True, exist_ok=True)
+        self._stamp().write_text(f"{datetime.now():%Y-%m-%d}", encoding="utf-8")
         if not (plan["delete"] or plan["close"] or plan["disable"]):
             self._cleaning = False
-            return self.say("[CONTENT] Ho controllato: è tutto in ordine, non c'è niente da togliere.")
+            if not quiet:
+                self.say("[CONTENT] Ho controllato: è tutto in ordine, non c'è niente da togliere.")
+            return
+        self._show_plan(plan, quiet)
+
+    def _show_plan(self, plan: dict, quiet: bool) -> None:
         from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPlainTextEdit, QVBoxLayout
         d = self._plan_dialog = QDialog()
         d.setWindowTitle("Manutenzione di Monika: confermi?")
@@ -720,7 +751,7 @@ class MonikaWindow(QWidget):
         box.setReadOnly(True)
         buttons = QDialogButtonBox()
         buttons.addButton("Sì, fallo", QDialogButtonBox.AcceptRole)
-        buttons.addButton("No", QDialogButtonBox.RejectRole)
+        buttons.addButton("No", QDialogButtonBox.RejectRole).setDefault(True)
         buttons.accepted.connect(d.accept)
         buttons.rejected.connect(d.reject)
         lay = QVBoxLayout(d)
@@ -728,9 +759,51 @@ class MonikaWindow(QWidget):
         lay.addWidget(buttons)
         d.accepted.connect(lambda: self._maintenance_run(plan))
         d.rejected.connect(lambda: (setattr(self, "_cleaning", False), self.say("[SMILE] Va bene, non tocco niente.")))
-        d.setWindowFlag(Qt.WindowStaysOnTopHint)
+        if quiet:   # she started it: never steal the keyboard from a game or a document
+            d.setAttribute(Qt.WA_ShowWithoutActivating)
+        else:
+            d.setWindowFlag(Qt.WindowStaysOnTopHint)
         d.show()
         self.say("[SMILE] " + (plan["note"] or "Ecco cosa toglierei.") + " Guarda l'elenco e dimmi se va bene.")
+
+    # ---- RAM ---------------------------------------------------------------------------------------
+    def _slow_tick(self) -> None:
+        import psutil
+        if reason := self._slow.feed(psutil.virtual_memory().percent, psutil.cpu_percent()):
+            self._ram_clean(reason)
+
+    def _ram_clean(self, reason: str = "") -> None:
+        """Free idle memory at once (harmless); closing apps still goes through the plan and a yes."""
+        if getattr(self, "_cleaning", False):
+            return
+        self._cleaning = True
+        claude, name = getattr(getattr(self.assistant, "router", None), "claude", None), self._player_name()
+        self.say(f"[CONCERNED] Il PC fatica ({reason}): libero un po' di memoria." if reason else "[SERIOUS] Libero subito un po' di memoria.",
+                 speak=False)
+
+        def job():
+            freed, plan = maintenance.trim_ram(), None
+            try:
+                if claude:
+                    plan = self._judge(claude, name, [], maintenance.background_apps(), [])
+            except Exception:  # noqa: BLE001 - the memory is freed anyway, only the suggestion is lost
+                pass
+            return freed, plan
+
+        def done(res):
+            if res is None:
+                self._cleaning = False
+                return self.say("[SAD] Non sono riuscita a liberare la memoria.", speak=False)
+            freed, plan = res
+            if plan and plan["close"]:
+                self.say(f"[CONTENT] Ho liberato {freed} MB. Posso anche chiudere qualcosa.", speak=False)
+                return self._show_plan(plan, bool(reason))
+            self._cleaning = False
+            self.say(f"[CONTENT] Ho liberato {freed} MB di memoria.", speak=False)
+        w = SenseWorker(job)
+        w.done.connect(done)
+        self._keep(w)
+        w.start()
 
     def _maintenance_run(self, plan: dict) -> None:
         folder = self.root / "data" / "vault" / "Manutenzione"
@@ -742,7 +815,8 @@ class MonikaWindow(QWidget):
                 return self.say("[SAD] Qualcosa è andato storto durante la pulizia.", speak=False)
             folder.mkdir(parents=True, exist_ok=True)
             (folder / f"{datetime.now():%Y-%m-%d-%H%M}.md").write_text(report, encoding="utf-8")
-            self.say("[CONTENT] Fatto! I file sono nel Cestino, se ti serve qualcosa lo riprendi da lì. Il resoconto è nel mio archivio.")
+            tail = " I file sono nel Cestino, se ti serve qualcosa lo riprendi da lì." if plan["delete"] else ""
+            self.say(f"[CONTENT] Fatto!{tail} Il resoconto è nel mio archivio.")
         w.done.connect(done)
         self._keep(w)
         w.start()
@@ -1289,7 +1363,8 @@ class MonikaWindow(QWidget):
         tch = QAction("Reagisce al mouse (carezze e colpetti)", m, checkable=True, checked=self.touch.enabled)
         tch.toggled.connect(self._set_touch)
         m.addAction(tch)
-        m.addAction("Manutenzione e pulizia del PC (con Claude)", self._maintenance)
+        m.addAction("Manutenzione e pulizia del PC (con Claude)", lambda: self._maintenance())
+        m.addAction("Libera la RAM", lambda: self._ram_clean())
         ph = QAction("Monika sul telefono (chibi, decide lei)", m, checkable=True, checked=self.phone.cfg["enabled"])
         ph.toggled.connect(self._set_phone)
         m.addAction(ph)

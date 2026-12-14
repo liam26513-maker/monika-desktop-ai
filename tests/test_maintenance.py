@@ -21,9 +21,11 @@ def test_scan_finds_old_and_duplicates_but_protects_work(tmp_path):
     _old(tmp_path / "progetto" / "codice.py", "print()")
     _old(tmp_path / "tesi" / "capitolo1.docx", "vecchio capitolo")
     (tmp_path / "tesi" / "capitolo2.docx").write_text("oggi")
+    _old(tmp_path / "gioco" / "gioco.dll", "1")
+    _old(tmp_path / "gioco" / "dati" / "livello.pak", "livello")
     got = {c["path"]: c for c in mt.scan_files([tmp_path])}
     assert str(old) in got and "copia identica" in got[str(copy)]["why"]
-    assert not any("progetto" in p or "tesi" in p for p in got)
+    assert not any("progetto" in p or "tesi" in p for p in got) and not any("gioco" in p for p in got)
 
 
 def test_only_known_ids_are_acted_on():
@@ -31,3 +33,24 @@ def test_only_known_ids_are_acted_on():
     plan = mt.judge(lambda p: "ok " + json.dumps({"delete": ["F0", "F9", "C:/Windows"], "close": ["P0"]}), "M", files, [], [])
     assert plan["delete"] == files and plan["close"] == [] and plan["disable"] == []
     assert mt.wanted("fai la manutenzione del pc") and mt.wanted("pulisci il computer") and not mt.wanted("pulisci la lavagna")
+
+
+def test_claude_sees_content_but_never_secrets(tmp_path):
+    (tmp_path / "a.txt").write_text("riassunto\ndi storia")
+    (tmp_path / "b.txt").write_text("la mia password: 1234")
+    assert mt.excerpt(str(tmp_path / "a.txt")) == "riassunto di storia"
+    assert "1234" not in mt.excerpt(str(tmp_path / "b.txt"))
+
+
+def test_slowness_needs_repeated_high_load_then_waits():
+    s = mt.Slowness(hits=3, cooldown_s=100)
+    assert [s.feed(90, 5, now=1), s.feed(90, 5, now=2)] == [None, None] and "RAM 90%" in s.feed(90, 5, now=3)
+    assert [s.feed(90, 5, now=4), s.feed(90, 5, now=5), s.feed(90, 5, now=6)] == [None, None, None]
+    assert s.feed(10, 5, now=200) is None
+    assert mt.wants_ram("il pc va lento") and mt.wants_ram("pulisci la ram") and not mt.wants_ram("pulisci la lavagna")
+
+
+def test_file_changed_after_the_scan_is_left_alone(tmp_path):
+    f = _old(tmp_path / "x.txt", "a")
+    plan = {"delete": [{"id": "F0", "path": str(f), "size": 1, "why": "w", "mtime": 0.0}], "close": [], "disable": []}
+    assert "lasciato" in mt.apply(plan, tmp_path / "bk") and f.exists()
