@@ -444,3 +444,22 @@ def test_unticked_items_are_kept_and_remembered_and_plans_can_be_reread(win, qap
     win._show_plans()
     assert "piano proposto" in win._plans_dialog.box.toPlainText() and "1 rifiutate" in win._plans_dialog.box.toPlainText()
     win._plans_dialog.close()
+
+
+def test_network_scan_reports_and_changes_dns_only_on_yes(win, qapp, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from monika import network
+    changed = []
+    fake = {"link": {"name": "Ethernet", "dns": ["10.0.0.1"], "index": 3}, "wifi": 80, "ping": 25, "used": 0, "hogs": [],
+            "speed": 40.0, "dns_now": 90, "dns": {"Cloudflare": 12, "Google": 30, "Quad9": None}}
+    monkeypatch.setattr(network, "scan", lambda full=True: fake)
+    monkeypatch.setattr(network, "flush", lambda: True)
+    monkeypatch.setattr(network, "set_dns", lambda i, ips, backup: changed.append((i, ips[0])) or True)
+    win.set_busy(False)
+    win.input.setText("velocizza la rete")
+    win.send()
+    pump(qapp, seconds=8, until=lambda: getattr(win, "_net_box", None) is not None)
+    assert "40.0 Mbit/s" in win._net_box.text() and not changed
+    win._net_box.button(QMessageBox.Yes).click()
+    pump(qapp, seconds=8, until=lambda: bool(changed))
+    assert changed == [(3, "1.1.1.1")]

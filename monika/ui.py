@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, 
                                QMessageBox, QPushButton, QSystemTrayIcon, QTabWidget, QTextBrowser, QTextEdit,
                                QToolButton, QVBoxLayout, QWidget)
 
-from . import autostart, dokis, maintenance, pdfout, phone, senses, study
+from . import autostart, dokis, maintenance, network, pdfout, phone, senses, study
 from .config import save_user_setting
 from . import sysinfo
 from .initiative import Initiative
@@ -430,6 +430,10 @@ class MonikaWindow(QWidget):
         self._slow = maintenance.Slowness()
         self.slow_timer = QTimer(self, interval=20_000, timeout=self._slow_tick)
         self.slow_timer.start()
+        self._net_slow = maintenance.Slowness(ram=200, cpu=101, hits=3)   # fed with (delay in ms, 0)
+        self.net_timer = QTimer(self, interval=60_000, timeout=self._net_tick)
+        if cfg.get("network", {}).get("auto"):
+            self.net_timer.start()
         if cfg.get("maintenance", {}).get("at_startup"):
             QTimer.singleShot(180_000, self._startup_maintenance)   # not while Windows is still booting
         self.detector = study.Detector(cfg.get("study"))
@@ -649,6 +653,8 @@ class MonikaWindow(QWidget):
             return
         self.input.clear()
         self._study_hide_offer(declined=True)
+        if net := network.wanted(text):   # before the RAM words: "internet lento sul pc" is about the network
+            return self._network_restore() if net == "restore" else self._network()
         if app := maintenance.keep_open(text):
             maintenance.remember_no(self._mfolder(), apps=[app])
             return self.say(f"[SMILE] Va bene, {app} non lo chiudo più.")
@@ -888,6 +894,91 @@ class MonikaWindow(QWidget):
         w.done.connect(done)
         self._keep(w)
         w.start()
+
+    # ---- network -----------------------------------------------------------------------------------
+    def _net_folder(self) -> Path:
+        return self.root / "data" / "vault" / "Rete"
+
+    def _run_job(self, fn, done) -> None:
+        w = SenseWorker(fn)
+        w.done.connect(done)
+        self._keep(w)
+        w.start()
+
+    def _net_tick(self) -> None:
+        def done(ms):
+            if self._net_slow.feed(9999 if ms is None else ms, 0):
+                self._network(auto=True)
+        self._run_job(lambda: network.ping_ms() or 9999, done)
+
+    def _network(self, auto: bool = False) -> None:
+        """Manual: full scan, report, and the DNS change on a yes. Automatic: light scan and safe fixes only."""
+        if getattr(self, "_netting", False):
+            return
+        self._netting = True
+        backup = self._net_folder() / "dns-prima.json"
+        self.say("[CONCERNED] La rete arranca: controllo." if auto else "[SERIOUS] Scansiono la rete, un momento.", speak=False)
+
+        def job():
+            report = network.scan(full=not auto)
+            network.flush()
+            better, changed = network.best(report), False
+            if auto and better and sysinfo.is_admin():   # as administrator no permission window appears
+                changed = network.set_dns(report["link"]["index"], network.DNS[better[0]], backup)
+            return report, better, changed
+
+        def done(res):
+            self._netting = False
+            if res is None:
+                return self.say("[SAD] Non sono riuscita a controllare la rete.", speak=False)
+            report, better, changed = res
+            text = network.describe(report)
+            folder = self._net_folder()
+            folder.mkdir(parents=True, exist_ok=True)
+            with (folder / "rapporti.md").open("a", encoding="utf-8") as f:
+                f.write(f"## {datetime.now():%Y-%m-%d %H:%M} - {'automatica' if auto else 'richiesta'}\n{text}\n\n")
+            if auto:
+                tip = (f" Ho messo il DNS di {better[0]}." if changed else
+                       f" Con il DNS di {better[0]} andrebbe meglio: scrivimi \"velocizza la rete\"." if better else "")
+                busy = f" Sta usando la linea: {', '.join(report['hogs'])}." if report["used"] > 2 and report["hogs"] else ""
+                return self.say("[CONCERNED] Ho svuotato la cache DNS." + busy + tip, speak=False)
+            self._network_report(text, report, better, backup)
+        self._run_job(job, done)
+
+    def _network_report(self, text: str, report: dict, better, backup: Path) -> None:
+        from PySide6.QtWidgets import QMessageBox
+        box = self._net_box = QMessageBox()
+        box.setWindowTitle("La rete, secondo Monika")
+        box.setWindowModality(Qt.NonModal)
+        box.setWindowFlag(Qt.WindowStaysOnTopHint)
+        ask = (f"\n\nIl DNS di {better[0]} risponde in {better[1]:.0f} ms: le pagine si aprirebbero prima. Lo imposto? "
+               "Windows chiederà il permesso, e posso sempre rimettere quello di prima.") if better else \
+              "\n\nHo svuotato la cache DNS. Il resto dipende dalla linea: da qui non si può fare di più."
+        box.setText(text + ask)
+        if better:
+            box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+            box.setDefaultButton(QMessageBox.No)
+            box.button(QMessageBox.Yes).clicked.connect(lambda: self._network_dns(report["link"]["index"], better[0], backup))
+        box.open()
+        self.say("[SMILE] Ecco il controllo della rete.", speak=False)
+
+    def _network_dns(self, index: int, name: str, backup: Path) -> None:
+        def done(ok):
+            self.say(f"[CONTENT] Fatto, ora usi il DNS di {name}. Per tornare indietro scrivimi \"ripristina la rete\"." if ok
+                     else "[SAD] Il DNS non è cambiato: forse hai annullato la richiesta di Windows.", speak=False)
+        self._run_job(lambda: network.set_dns(index, network.DNS[name], backup), done)
+
+    def _network_restore(self) -> None:
+        backup = self._net_folder() / "dns-prima.json"
+        if not backup.exists():
+            return self.say("[SMILE] Non ho cambiato niente nella rete: non c'è nulla da ripristinare.", speak=False)
+        self._run_job(lambda: network.restore(backup), lambda ok: self.say(
+            "[CONTENT] Ho rimesso il DNS di prima." if ok else "[SAD] Non sono riuscita a ripristinarlo.", speak=False))
+
+    def _set_network_auto(self, on: bool) -> None:
+        self.cfg.setdefault("network", {})["auto"] = on
+        save_user_setting(["network", "auto"], on, self.root)
+        self.net_timer.start() if on else self.net_timer.stop()
 
     def _keep(self, w: QThread) -> None:
         self._workers = [x for x in self._workers if x.isRunning()] + [w]
@@ -1434,6 +1525,11 @@ class MonikaWindow(QWidget):
         m.addAction("Manutenzione e pulizia del PC (con Claude)", lambda: self._maintenance())
         m.addAction("Libera la RAM", lambda: self._ram_clean())
         m.addAction("Piani proposti da Monika", self._show_plans)
+        m.addAction("Scansiona e velocizza la rete", lambda: self._network())
+        net = QAction("Rete: controllo automatico", m, checkable=True, checked=self.net_timer.isActive())
+        net.toggled.connect(self._set_network_auto)
+        m.addAction(net)
+        m.addAction("Ripristina il DNS di prima", self._network_restore)
         ph = QAction("Monika sul telefono (chibi, decide lei)", m, checkable=True, checked=self.phone.cfg["enabled"])
         ph.toggled.connect(self._set_phone)
         m.addAction(ph)
